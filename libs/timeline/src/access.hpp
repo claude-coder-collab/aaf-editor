@@ -6,6 +6,7 @@
 
 #include <span>
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 #include <string>
@@ -223,17 +224,25 @@ enum class RenderedName : std::uint8_t {
     seam,
 };
 
-/// Whether a mob name is one Pro Tools gives rendered audio: "Fade " (fades and crossfades) or
-/// "Sample accurate edit" (the frame around a cut that is not frame-aligned).
+/// Whether a mob name is one Pro Tools gives rendered audio: "Fade " or "Fade 1", "Fade 2"… (fades and crossfades)
+/// or "Sample accurate edit" (the frame around a cut that is not frame-aligned).
 [[nodiscard]] inline auto renderedName(std::string_view name) -> RenderedName
 {
     while (!name.empty() && name.back() == ' ')
     {
         name.remove_suffix(1);
     }
-    if (name == "Fade")
+    if (name.starts_with("Fade"))
     {
-        return RenderedName::fade;
+        auto number = name.substr(4);
+        if (number.empty())
+        {
+            return RenderedName::fade;
+        }
+        if (number.front() == ' ' && number.size() > 1 && std::ranges::all_of(number.substr(1), [](char c) -> bool { return c >= '0' && c <= '9'; }))
+        {
+            return RenderedName::fade;
+        }
     }
     return name == "Sample accurate edit" ? RenderedName::seam : RenderedName::none;
 }

@@ -63,6 +63,19 @@ struct ClipChain
     std::string locked;
 };
 
+/// True for a VaryingValue whose control points all hold the same value, such as Pro Tools' clip gain on a clip
+/// without gain changes: its effect does not depend on the segment's length.
+auto isConstant(const Access& a, ObjectId varying) -> bool
+{
+    const auto points = a.children(varying, "VaryingValue", "PointList");
+    if (points.empty())
+    {
+        return false;
+    }
+    const auto first = a.value(points.front(), "ControlPoint", "Value");
+    return first && std::ranges::all_of(points, [&](ObjectId p) -> bool { return a.value(p, "ControlPoint", "Value") == first; });
+}
+
 auto collectChain(const Access& a, ObjectId node, bool allowCombiner, int depth, ClipChain& chain) -> bool
 {
     if (depth >= kMaxDepth)
@@ -92,7 +105,7 @@ auto collectChain(const Access& a, ObjectId node, bool allowCombiner, int depth,
         chain.locked = std::format("the clip has a speed change ({}), which cannot be trimmed or split yet", name.empty() ? "effect" : name);
     }
     const auto parameters = a.children(node, "OperationGroup", "Parameters");
-    if (chain.locked.empty() && std::ranges::any_of(parameters, [&](ObjectId p) -> bool { return a.isA(p, "VaryingValue"); }))
+    if (chain.locked.empty() && std::ranges::any_of(parameters, [&](ObjectId p) -> bool { return a.isA(p, "VaryingValue") && !isConstant(a, p); }))
     {
         chain.locked = std::format("the clip has keyframed effect parameters ({}), which cannot be trimmed or split yet", name.empty() ? "effect" : name);
     }
@@ -1153,9 +1166,15 @@ auto owningMob(const Access& a, ObjectId id) -> std::optional<ObjectId>
     return std::nullopt;
 }
 
-/// Deletes the "Sample accurate edit" mobs (other than compositions) that nothing outside the deleted set
-/// references, the mobs that only deleted mobs reference, and their EssenceData.
-auto deleteUnusedSampleAccurateEditMobs(edit::Transaction& tx, SampleAccurateEditReport& report) -> Result<void>
+struct DeletionCounts
+{
+    std::size_t mobs = 0;
+    std::size_t essence = 0;
+};
+
+/// Deletes the mobs (other than compositions) named as rendered audio of kind `kind` that nothing outside the
+/// deleted set references, the mobs that only deleted mobs reference, and their EssenceData.
+auto deleteUnusedRenderedMobs(edit::Transaction& tx, RenderedName kind, DeletionCounts& report) -> Result<void>
 {
     const auto& doc = tx.document();
     const Access a(doc);
@@ -1207,7 +1226,7 @@ auto deleteUnusedSampleAccurateEditMobs(edit::Transaction& tx, SampleAccurateEdi
     };
     for (const auto& [id, mob] : mobs)
     {
-        if (!isComposition(mob) && renderedName(a.string(mob, "Mob", "Name")) == RenderedName::seam && unused(mob))
+        if (!isComposition(mob) && renderedName(a.string(mob, "Mob", "Name")) == kind && unused(mob))
         {
             doomed.insert(mob);
         }
@@ -1245,7 +1264,7 @@ auto deleteUnusedSampleAccurateEditMobs(edit::Transaction& tx, SampleAccurateEdi
             {
                 return r;
             }
-            ++report.essenceDeleted;
+            ++report.essence;
         }
     }
     for (const auto mob : doomed)
@@ -1254,9 +1273,466 @@ auto deleteUnusedSampleAccurateEditMobs(edit::Transaction& tx, SampleAccurateEdi
         {
             return r;
         }
-        ++report.mobsDeleted;
+        ++report.mobs;
     }
     return {};
+}
+
+constexpr Auid kAudioDissolve = "0c3bea41-fc05-11d2-8a29-0050040ef7d2"_auid;
+constexpr Auid kParameterLevel = "e4962320-2267-11d3-8a4c-0050040ef7d2"_auid;
+constexpr Auid kLinearInterpolation = "5b6c85a4-0ede-11d3-80a9-006008143e6f"_auid;
+constexpr Auid kTypeRational = "03010100-0000-0000-060e-2b3401040101"_auid;
+
+auto findIdentified(const Access& a, std::string_view cls, std::string_view idClass, const Auid& id) -> std::optional<ObjectId>
+{
+    const ClassFilter filter(a.doc_, cls);
+    for (ObjectId i = 0; i < a.doc_.objectCount(); ++i)
+    {
+        if (filter(i) && a.doc_.isAttached(i))
+        {
+            const auto v = a.value(i, idClass, "Identification");
+            if (v && v->is<Auid>() && v->as<Auid>() == id)
+            {
+                return i;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+/// Returns the dictionary definition of class `cls` identified by `id`, creating it in the dictionary's `setName`
+/// with `name` and the properties `fill` sets if the file has none.
+template <typename Fill>
+auto ensureDefinition(edit::Transaction& tx, std::string_view cls, std::string_view setName, const Auid& id, const std::string& name, Fill fill) -> Result<ObjectId>
+{
+    const Access a(tx.document());
+    if (const auto found = findIdentified(a, cls, "DefinitionObject", id))
+    {
+        return *found;
+    }
+    const auto header = tx.document().header();
+    const auto dictionary = header == kNoObject ? std::nullopt : a.child(header, "Header", "Dictionary");
+    const auto* classDef = a.model_.findClassByName(cls);
+    if (!dictionary || classDef == nullptr)
+    {
+        return fail(Errc::not_found, "the file has no dictionary");
+    }
+    auto object = edit::createObject(tx, classDef->id);
+    if (!object)
+    {
+        return object;
+    }
+    auto pid = [&](std::string_view c, std::string_view p) -> std::uint16_t { return pidOf(a, c, p).value_or(0); };
+    for (const auto& r : { edit::setProperty(tx, *object, pid("DefinitionObject", "Identification"), Value(id)),
+             edit::setProperty(tx, *object, pid("DefinitionObject", "Name"), Value(name)),
+             edit::setProperty(tx, *object, pid("DefinitionObject", "Description"), Value(std::string{})),
+             fill(*object),
+             edit::insertIntoCollection(tx, *dictionary, pid("Dictionary", setName), 0, *object) })
+    {
+        if (!r)
+        {
+            return propagate(r);
+        }
+    }
+    return object;
+}
+
+struct DissolveDefinitions
+{
+    ObjectId operation = kNoObject;
+    ObjectId interpolation = kNoObject;
+};
+
+/// The Audio Dissolve operation, Level parameter and linear interpolation definitions Media Composer uses for audio
+/// crossfades, added to the dictionary if missing. `sound` is the data definition the operation produces.
+auto ensureDissolveDefinitions(edit::Transaction& tx, ObjectId sound) -> Result<DissolveDefinitions>
+{
+    const Access a(tx.document());
+    auto pid = [&](std::string_view c, std::string_view p) -> std::uint16_t { return pidOf(a, c, p).value_or(0); };
+    auto level = ensureDefinition(tx, "ParameterDefinition", "ParameterDefinitions", kParameterLevel, "Level", [&](ObjectId p) -> Result<void> {
+        const auto meta = tx.document().metaDictionary();
+        const auto rational = meta == kNoObject ? std::nullopt : findIdentified(a, "TypeDefinition", "MetaDefinition", kTypeRational);
+        if (!rational)
+        {
+            return fail(Errc::not_found, "the file's metadictionary has no Rational type");
+        }
+        return edit::setWeakRef(tx, p, pid("ParameterDefinition", "Type"), *rational);
+    });
+    if (!level)
+    {
+        return propagate(level);
+    }
+    auto interpolation = ensureDefinition(tx, "InterpolationDefinition", "InterpolationDefinitions", kLinearInterpolation, "LinearInterp", [](ObjectId) -> Result<void> { return {}; });
+    if (!interpolation)
+    {
+        return propagate(interpolation);
+    }
+    auto operation = ensureDefinition(tx, "OperationDefinition", "OperationDefinitions", kAudioDissolve, "Audio Dissolve", [&](ObjectId o) -> Result<void> {
+        for (const auto& r : { edit::setWeakRef(tx, o, pid("OperationDefinition", "DataDefinition"), sound),
+                 edit::setProperty(tx, o, pid("OperationDefinition", "IsTimeWarp"), Value(false)),
+                 edit::setProperty(tx, o, pid("OperationDefinition", "NumberInputs"), Value(std::int64_t{ 2 })),
+                 edit::setProperty(tx, o, pid("OperationDefinition", "Bypass"), Value(std::uint64_t{ 1 })) })
+        {
+            if (!r)
+            {
+                return r;
+            }
+        }
+        return {};
+    });
+    if (!operation)
+    {
+        return propagate(operation);
+    }
+    return DissolveDefinitions{ *operation, *interpolation };
+}
+
+/// An Audio Dissolve transition of `length` as Media Composer writes one: a linear Level ramp from 0 to 1.
+auto makeDissolve(edit::Transaction& tx, const TrackRef& track, const DissolveDefinitions& defs, std::int64_t length, std::int64_t cutPoint) -> Result<ObjectId>
+{
+    const Access a(tx.document());
+    auto pid = [&](std::string_view c, std::string_view p) -> std::uint16_t { return pidOf(a, c, p).value_or(0); };
+    auto create = [&](std::string_view cls) -> Result<ObjectId> { return edit::createObject(tx, a.model_.findClassByName(cls)->id); };
+    auto transition = create("Transition");
+    auto group = create("OperationGroup");
+    auto varying = create("VaryingValue");
+    auto start = create("ControlPoint");
+    auto end = create("ControlPoint");
+    for (const auto* r : { &transition, &group, &varying, &start, &end })
+    {
+        if (!*r)
+        {
+            return *r;
+        }
+    }
+    const auto point = [&](ObjectId p, std::int64_t at) -> std::array<Result<void>, 2> {
+        return { edit::setProperty(tx, p, pid("ControlPoint", "Time"), rateValue({ at, 1 })),
+            edit::setProperty(tx, p, pid("ControlPoint", "Value"), Value(Value::Indirect{ kTypeRational, { rateValue({ at, 1 }) } })) };
+    };
+    std::vector<Result<void>> steps;
+    std::ranges::move(point(*start, 0), std::back_inserter(steps));
+    std::ranges::move(point(*end, 1), std::back_inserter(steps));
+    steps.push_back(edit::setProperty(tx, *varying, pid("Parameter", "Definition"), Value(kParameterLevel)));
+    steps.push_back(edit::setWeakRef(tx, *varying, pid("VaryingValue", "Interpolation"), defs.interpolation));
+    steps.push_back(edit::insertIntoCollection(tx, *varying, pid("VaryingValue", "PointList"), 0, *start));
+    steps.push_back(edit::insertIntoCollection(tx, *varying, pid("VaryingValue", "PointList"), 1, *end));
+    steps.push_back(copyDataDefinition(tx, track.sequence, *group));
+    steps.push_back(setLength(tx, *group, length));
+    steps.push_back(edit::setWeakRef(tx, *group, pid("OperationGroup", "Operation"), defs.operation));
+    steps.push_back(edit::insertIntoCollection(tx, *group, pid("OperationGroup", "Parameters"), 0, *varying));
+    steps.push_back(copyDataDefinition(tx, track.sequence, *transition));
+    steps.push_back(setLength(tx, *transition, length));
+    steps.push_back(setInt(tx, *transition, "Transition", "CutPoint", cutPoint));
+    steps.push_back(edit::setStrongRef(tx, *transition, pid("Transition", "OperationGroup"), *group));
+    for (const auto& r : steps)
+    {
+        if (!r)
+        {
+            return propagate(r);
+        }
+    }
+    return transition;
+}
+
+/// Media available after the end of a clip (`after`) or before its start, across all its channels; 0 if its length
+/// cannot change, and `cap` if its source's length is unknown.
+auto handle(const Access& a, const Entry& e, bool after, std::int64_t cap) -> std::int64_t
+{
+    if (!e.clip || !e.locked.empty())
+    {
+        return 0;
+    }
+    std::int64_t available = cap;
+    for (const auto clip : sourceClipsOf(a, e.id))
+    {
+        if (!a.isA(clip, "SourceClip"))
+        {
+            return 0;
+        }
+        const auto start = a.integer(clip, "SourceClip", "StartTime").value_or(0);
+        if (!after)
+        {
+            available = std::min(available, start);
+        }
+        else if (const auto length = sourceLength(a, clip))
+        {
+            available = std::min(available, *length - start - lengthOf(a, clip));
+        }
+    }
+    return std::max<std::int64_t>(available, 0);
+}
+
+/// Where and how long, for messages: "Audio 2 at 12.500 s" and "3 frames".
+struct FadeLocator
+{
+    std::string track;
+    Rational rate;
+
+    [[nodiscard]] auto at(std::int64_t position) const -> std::string
+    {
+        return std::format("{} at {:.3f} s", track, rate.isZero() ? 0.0 : static_cast<double>(position) / rate.toDouble());
+    }
+
+    [[nodiscard]] auto units(std::int64_t n) const -> std::string
+    {
+        const bool frames = rate.isZero() || rate.toDouble() <= 200.0;
+        return std::format("{} {}{}", n, frames ? "frame" : "sample", n == 1 ? "" : "s");
+    }
+};
+
+auto locatorFor(const Access& a, const TrackRef& track) -> FadeLocator
+{
+    const auto slotName = a.string(track.slot, "MobSlot", "SlotName");
+    return { slotName.empty() ? std::format("Track {}", a.integer(track.slot, "MobSlot", "SlotID").value_or(0)) : slotName,
+        a.rational(track.slot, "TimelineMobSlot", "EditRate").value_or(Rational{}) };
+}
+
+/// The slots of every attached composition that already hold a sequence (see `existingSequence`).
+auto compositionSequenceSlots(const Access& a) -> std::vector<ObjectId>
+{
+    const ClassFilter isComposition(a.doc_, "CompositionMob");
+    std::vector<ObjectId> slots;
+    for (ObjectId i = 0; i < a.doc_.objectCount(); ++i)
+    {
+        if (isComposition(i) && a.doc_.isAttached(i))
+        {
+            std::ranges::copy_if(a.children(i, "Mob", "Slots"), std::back_inserter(slots), [&](ObjectId slot) -> bool { return existingSequence(a, slot).has_value(); });
+        }
+    }
+    return slots;
+}
+
+auto replaceFadeAt(edit::Transaction& tx, const TrackRef& track, std::size_t index, std::span<const ObjectId> replacement) -> Result<void>
+{
+    if (auto removed = removeAt(tx, track, index); !removed)
+    {
+        return propagate(removed);
+    }
+    for (std::size_t n = 0; n < replacement.size(); ++n)
+    {
+        if (auto r = insertAt(tx, track, index + n, replacement[n]); !r)
+        {
+            return r;
+        }
+    }
+    return {};
+}
+
+/// Converts the rendered fade at `index` (role `role`) to a dissolve as long as the clips' media allows (see
+/// `convertRenderedFades`).
+auto convertFade(edit::Transaction& tx, const TrackRef& track, std::size_t index, Rendered role, const FadeLocator& where, std::optional<DissolveDefinitions>& defs, FadeConversionReport& report) -> Result<void>
+{
+    const Access a(tx.document());
+    const auto list = entries(a, track.sequence);
+    const auto& fade = list[index];
+    const auto length = fade.length;
+    const auto extendBefore = role == Rendered::fadeIn ? 0 : std::min(handle(a, list[index - 1], true, length), length);
+    const auto extendAfter = role == Rendered::fadeOut ? 0 : std::min(handle(a, list[index + 1], false, length), length);
+    const auto dissolve = role == Rendered::crossfade ? extendBefore + extendAfter - length : extendBefore + extendAfter;
+    const auto name = describe(role);
+    if (dissolve < 0 || (dissolve == 0 && role != Rendered::crossfade))
+    {
+        ++report.kept;
+        report.notes.push_back(std::format("{}: {} left rendered (no media handle)", where.at(fade.start), name));
+        return {};
+    }
+    if (!defs)
+    {
+        const auto sound = a.weak(track.sequence, "Component", "DataDefinition");
+        if (!sound)
+        {
+            return fail(Errc::invalid_argument, "the track has no data definition");
+        }
+        auto made = ensureDissolveDefinitions(tx, *sound);
+        if (!made)
+        {
+            return propagate(made);
+        }
+        defs = *made;
+    }
+    if (extendBefore > 0)
+    {
+        if (auto r = setSegmentLength(tx, list[index - 1].id, list[index - 1].length + extendBefore); !r)
+        {
+            return r;
+        }
+    }
+    if (extendAfter > 0)
+    {
+        if (auto r = setSegmentLength(tx, list[index + 1].id, list[index + 1].length + extendAfter); !r)
+        {
+            return r;
+        }
+        if (auto r = adjustStart(tx, list[index + 1].id, -extendAfter); !r)
+        {
+            return r;
+        }
+    }
+    std::vector<ObjectId> replacement;
+    if (dissolve > 0)
+    {
+        std::int64_t cutPoint = dissolve / 2;
+        if (role != Rendered::crossfade)
+        {
+            cutPoint = role == Rendered::fadeOut ? dissolve : 0;
+        }
+        auto transition = makeDissolve(tx, track, *defs, dissolve, cutPoint);
+        if (!transition)
+        {
+            return propagate(transition);
+        }
+        replacement.push_back(*transition);
+    }
+    if (role != Rendered::crossfade)
+    {
+        auto silence = makeFiller(tx, track, length);
+        if (!silence)
+        {
+            return propagate(silence);
+        }
+        replacement.insert(role == Rendered::fadeIn ? replacement.begin() : replacement.end(), *silence);
+    }
+    if (auto r = replaceFadeAt(tx, track, index, replacement); !r)
+    {
+        return r;
+    }
+    if (dissolve == 0)
+    {
+        ++report.cuts;
+        report.notes.push_back(std::format("{}: {} replaced with a cut (too little media handle)", where.at(fade.start), name));
+    }
+    else if (dissolve < length)
+    {
+        ++report.shortened;
+        report.notes.push_back(std::format("{}: {} shortened from {} to {} (too little media handle)", where.at(fade.start), name, where.units(length), where.units(dissolve)));
+    }
+    else
+    {
+        ++report.converted;
+    }
+    return {};
+}
+
+auto convertRenderedFadesIn(edit::Transaction& tx, const TrackRef& track, std::optional<DissolveDefinitions>& defs, FadeConversionReport& report) -> Result<void>
+{
+    const Access a(tx.document());
+    const auto initial = entries(a, track.sequence);
+    const auto roles = renderedRoles(tx.document(), initial);
+    const auto where = locatorFor(a, track);
+    bool changed = false;
+    for (std::size_t i = initial.size(); i-- > 0;)
+    {
+        const auto role = roles[i];
+        if (role != Rendered::crossfade && role != Rendered::fadeIn && role != Rendered::fadeOut)
+        {
+            continue;
+        }
+        if (auto r = convertFade(tx, track, i, role, where, defs, report); !r)
+        {
+            return r;
+        }
+        changed = true;
+    }
+    return changed ? normalize(tx, track) : Result<void>{};
+}
+
+/// Removes the rendered fade, crossfade or fade region at `index` (role `role`), as `removeRenderedFades` describes.
+auto removeFadeAt(edit::Transaction& tx, const TrackRef& track, std::size_t index, Rendered role, const FadeLocator& where, FadeRemovalReport& report) -> Result<void>
+{
+    const Access a(tx.document());
+    const auto list = entries(a, track.sequence);
+    const auto length = list[index].length;
+    std::int64_t before = 0;
+    std::int64_t after = 0;
+    if (role == Rendered::fadeOut)
+    {
+        before = std::min(handle(a, list[index - 1], true, length), length);
+    }
+    else if (role == Rendered::fadeIn)
+    {
+        after = std::min(handle(a, list[index + 1], false, length), length);
+    }
+    else if (role == Rendered::crossfade)
+    {
+        const auto hA = handle(a, list[index - 1], true, length);
+        const auto hB = handle(a, list[index + 1], false, length);
+        after = std::min(hB, length / 2);
+        before = std::min(hA, length - after);
+        after = std::min(hB, length - before);
+    }
+    const auto gap = length - before - after;
+    if (before > 0)
+    {
+        if (auto r = setSegmentLength(tx, list[index - 1].id, list[index - 1].length + before); !r)
+        {
+            return r;
+        }
+    }
+    if (after > 0)
+    {
+        if (auto r = setSegmentLength(tx, list[index + 1].id, list[index + 1].length + after); !r)
+        {
+            return r;
+        }
+        if (auto r = adjustStart(tx, list[index + 1].id, -after); !r)
+        {
+            return r;
+        }
+    }
+    std::vector<ObjectId> replacement;
+    if (gap > 0)
+    {
+        auto silence = makeFiller(tx, track, gap);
+        if (!silence)
+        {
+            return propagate(silence);
+        }
+        replacement.push_back(*silence);
+    }
+    if (auto r = replaceFadeAt(tx, track, index, replacement); !r)
+    {
+        return r;
+    }
+    if (role == Rendered::region)
+    {
+        ++report.silenced;
+    }
+    else if (gap == 0)
+    {
+        ++report.cuts;
+    }
+    else
+    {
+        ++report.silenced;
+        report.notes.push_back(std::format("{}: {} replaced with {} of silence (too little media handle)", where.at(list[index].start), describe(role), where.units(gap)));
+    }
+    return {};
+}
+
+auto removeRenderedFadesIn(edit::Transaction& tx, const TrackRef& track, FadeRemovalReport& report) -> Result<void>
+{
+    const Access a(tx.document());
+    const Projector projector(tx.document());
+    const auto initial = entries(a, track.sequence);
+    const auto roles = renderedRoles(tx.document(), initial);
+    const auto where = locatorFor(a, track);
+    bool changed = false;
+    for (std::size_t i = initial.size(); i-- > 0;)
+    {
+        const auto role = roles[i];
+        const bool fade = role == Rendered::crossfade || role == Rendered::fadeIn || role == Rendered::fadeOut;
+        const bool fadeRegion = role == Rendered::region && renderedNameOf(a, projector, initial[i].id) == RenderedName::fade;
+        if (!fade && !fadeRegion)
+        {
+            continue;
+        }
+        if (auto r = removeFadeAt(tx, track, i, role, where, report); !r)
+        {
+            return r;
+        }
+        changed = true;
+    }
+    return changed ? normalize(tx, track) : Result<void>{};
 }
 
 }
@@ -1291,10 +1767,13 @@ auto removeSampleAccurateEdits(edit::Transaction& tx) -> Result<SampleAccurateEd
             return propagate(r);
         }
     }
-    if (auto r = deleteUnusedSampleAccurateEditMobs(tx, report); !r)
+    DeletionCounts deleted;
+    if (auto r = deleteUnusedRenderedMobs(tx, RenderedName::seam, deleted); !r)
     {
         return propagate(r);
     }
+    report.mobsDeleted = deleted.mobs;
+    report.essenceDeleted = deleted.essence;
     return report;
 }
 
@@ -1912,6 +2391,67 @@ auto relink(edit::Transaction& tx, const std::string& find, const std::string& r
         }
     }
     return changed;
+}
+
+auto convertRenderedFades(edit::Transaction& tx) -> Result<FadeConversionReport>
+{
+    FadeConversionReport report;
+    if (!writtenByProTools(tx.document()))
+    {
+        return report;
+    }
+    const Access a(tx.document());
+    std::optional<DissolveDefinitions> defs;
+    for (const auto slot : compositionSequenceSlots(a))
+    {
+        auto track = openTrack(tx, slot);
+        if (!track)
+        {
+            return propagate(track);
+        }
+        if (auto r = convertRenderedFadesIn(tx, *track, defs, report); !r)
+        {
+            return propagate(r);
+        }
+    }
+    DeletionCounts deleted;
+    if (auto r = deleteUnusedRenderedMobs(tx, RenderedName::fade, deleted); !r)
+    {
+        return propagate(r);
+    }
+    report.mobsDeleted = deleted.mobs;
+    report.essenceDeleted = deleted.essence;
+    return report;
+}
+
+auto removeRenderedFades(edit::Transaction& tx) -> Result<FadeRemovalReport>
+{
+    FadeRemovalReport report;
+    if (!writtenByProTools(tx.document()))
+    {
+        return report;
+    }
+    const Access a(tx.document());
+    for (const auto slot : compositionSequenceSlots(a))
+    {
+        auto track = openTrack(tx, slot);
+        if (!track)
+        {
+            return propagate(track);
+        }
+        if (auto r = removeRenderedFadesIn(tx, *track, report); !r)
+        {
+            return propagate(r);
+        }
+    }
+    DeletionCounts deleted;
+    if (auto r = deleteUnusedRenderedMobs(tx, RenderedName::fade, deleted); !r)
+    {
+        return propagate(r);
+    }
+    report.mobsDeleted = deleted.mobs;
+    report.essenceDeleted = deleted.essence;
+    return report;
 }
 
 }

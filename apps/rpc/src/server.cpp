@@ -1489,6 +1489,42 @@ auto Server::call(const std::string& method, const Json& params) -> Result<Json>
                 return {};
             };
         }
+        else if (*op == "convertRenderedFades")
+        {
+            description = "Convert rendered fades to audio dissolves";
+            command = [&](edit::Transaction& tx) -> Result<void> {
+                auto report = timeline::ops::convertRenderedFades(tx);
+                if (!report)
+                {
+                    return std::unexpected(report.error());
+                }
+                extra["converted"] = report->converted;
+                extra["shortened"] = report->shortened;
+                extra["cuts"] = report->cuts;
+                extra["kept"] = report->kept;
+                extra["mobsDeleted"] = report->mobsDeleted;
+                extra["essenceDeleted"] = report->essenceDeleted;
+                extra["notes"] = report->notes;
+                return {};
+            };
+        }
+        else if (*op == "removeRenderedFades")
+        {
+            description = "Delete rendered fades";
+            command = [&](edit::Transaction& tx) -> Result<void> {
+                auto report = timeline::ops::removeRenderedFades(tx);
+                if (!report)
+                {
+                    return std::unexpected(report.error());
+                }
+                extra["cuts"] = report->cuts;
+                extra["silenced"] = report->silenced;
+                extra["mobsDeleted"] = report->mobsDeleted;
+                extra["essenceDeleted"] = report->essenceDeleted;
+                extra["notes"] = report->notes;
+                return {};
+            };
+        }
         else
         {
             return invalid(std::format("unknown timeline operation '{}'", *op));

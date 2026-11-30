@@ -12,6 +12,7 @@
 #include <format>
 #include <numeric>
 #include <random>
+#include <ranges>
 
 using namespace aaf;
 using namespace aaf::timeline;
@@ -722,7 +723,17 @@ TEST_CASE("Clips inside keyframed or speed-changing effects are not split or tri
         std::optional<ObjectId> keyframed;
         for (std::size_t i = 0; i < doc.objectCount() && !keyframed; ++i)
         {
-            if (doc.isAttached(i) && doc.model().isA(doc.object(i).classId, doc.model().findClassByName("VaryingValue")->id))
+            if (!doc.isAttached(i) || !doc.model().isA(doc.object(i).classId, doc.model().findClassByName("VaryingValue")->id))
+            {
+                continue;
+            }
+            const auto& points = std::get<StrongRefVectorProperty>(doc.object(i).find(doc.model().findProperty("VaryingValue", "PointList")->pid)->payload).objects;
+            std::vector<std::optional<Value>> values;
+            for (const auto p : points)
+            {
+                values.push_back(doc.value(p, "ControlPoint", "Value"));
+            }
+            if (std::ranges::adjacent_find(values, std::ranges::not_equal_to{}) != values.end())
             {
                 keyframed = i;
             }

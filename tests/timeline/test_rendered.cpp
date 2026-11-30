@@ -1,5 +1,6 @@
 #include "fixtures.hpp"
 
+#include <aaf/edit/operations.hpp>
 #include <aaf/edit/session.hpp>
 #include <aaf/timeline/edit.hpp>
 #include <aaf/timeline/timeline.hpp>
@@ -7,6 +8,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <filesystem>
+#include <format>
+#include <random>
 
 using namespace aaf;
 using namespace aaf::timeline;
@@ -305,4 +309,274 @@ TEST_CASE("Removing sample-accurate edits from a file without any changes nothin
     const auto report = removeAll(session);
     CHECK(report.cuts + report.silenced + report.mobsDeleted + report.essenceDeleted == 0);
     CHECK(session.history().empty());
+}
+
+namespace
+{
+
+auto convertAll(edit::Session& session) -> ops::FadeConversionReport
+{
+    ops::FadeConversionReport report;
+    const auto ran = session.execute("convert rendered fades", [&](edit::Transaction& tx) -> Result<void> {
+        auto r = ops::convertRenderedFades(tx);
+        if (!r)
+        {
+            return std::unexpected(r.error());
+        }
+        report = *r;
+        return {};
+    });
+    INFO((ran ? std::string{} : ran.error().message));
+    REQUIRE(ran);
+    return report;
+}
+
+auto transitions(const Track& t) -> std::vector<Item>
+{
+    std::vector<Item> out;
+    std::ranges::copy_if(t.items, std::back_inserter(out), [](const Item& i) { return i.kind == ItemKind::transition; });
+    return out;
+}
+
+auto fadeMobs(const Document& doc) -> std::size_t
+{
+    const auto mobs = Projector(doc).mobs();
+    return static_cast<std::size_t>(std::ranges::count_if(mobs, [](const MobSummary& m) { return m.name.starts_with("Fade"); }));
+}
+
+auto layout(const MobTimeline& t) -> std::vector<std::string>
+{
+    std::vector<std::string> out;
+    for (const auto& tr : t.tracks)
+    {
+        for (const auto& i : tr.items)
+        {
+            out.push_back(std::format("{} {} {} {} {} {}", tr.slotId, to_string(i.kind), i.start, i.length, i.label, i.source ? i.source->startTime : -1));
+        }
+    }
+    return out;
+}
+
+auto reopen(edit::Session& session) -> Document
+{
+    const auto path = std::filesystem::temp_directory_path() / std::format("aaf-fades-{}.aaf", std::random_device{}());
+    REQUIRE(session.save(path));
+    auto reopened = Document::open(path);
+    std::filesystem::remove(path);
+    REQUIRE(reopened);
+    return std::move(*reopened);
+}
+
+}
+
+TEST_CASE("Rendered fades become Audio Dissolve transitions over the clips' handles", "[timeline][rendered][edit][batch]")
+{
+    auto session = openSession(kFrameAligned);
+    const auto& doc = session.document();
+    const auto before = composition(doc);
+    const auto fadesBefore = fadeMobs(doc);
+    REQUIRE(fadesBefore > 0);
+    const auto report = convertAll(session);
+    CHECK(report.converted == 3);
+    CHECK(report.shortened + report.cuts + report.kept == 0);
+    CHECK(report.notes.empty());
+    CHECK(report.mobsDeleted >= fadesBefore);
+    CHECK(fadeMobs(doc) == 0);
+    CHECK(errorCount(doc) == 0);
+
+    const auto after = composition(doc);
+    for (const auto& t : after.tracks)
+    {
+        CHECK(t.length == track(before, t.name).length);
+        CHECK(std::ranges::none_of(t.items, [](const Item& i) { return i.rendered != Rendered::none; }));
+    }
+    const auto mono = track(after, "mono");
+    REQUIRE(transitions(mono).size() == 1);
+    CHECK(transitions(mono).front().label == "Audio Dissolve");
+    CHECK(transitions(mono).front().start == named(track(before, "mono"), "Fade ").start);
+    CHECK(transitions(mono).front().length == 1);
+    CHECK(named(mono, "mono_01-02").length == 3);
+    CHECK(named(mono, "mono_01-03").start == named(track(before, "mono"), "Fade ").start);
+    const auto incoming = named(mono, "mono_01-03");
+    REQUIRE(incoming.source);
+    CHECK(incoming.source->startTime == 3);
+    CHECK(transitions(track(after, "stereo")).size() == 1);
+    const auto surround = track(after, "5.1");
+    REQUIRE(transitions(surround).size() == 1);
+    CHECK(surround.items.at(1).kind == ItemKind::transition);
+    CHECK(surround.items.at(0).kind == ItemKind::filler);
+
+    const auto saved = reopen(session);
+    CHECK(errorCount(saved) == 0);
+    CHECK(layout(composition(saved)) == layout(after));
+
+    REQUIRE(session.undo());
+    CHECK(composition(doc).tracks == before.tracks);
+    CHECK(fadeMobs(doc) == fadesBefore);
+}
+
+TEST_CASE("Rendered fades are shortened, cut or kept when the handles are short", "[timeline][rendered][edit][batch]")
+{
+    auto session = openSession("protools/split_mono_linked.aaf");
+    const auto& doc = session.document();
+    const auto before = composition(doc);
+    const auto stereoLeft = std::ranges::find_if(before.tracks, [](const Track& t) { return std::ranges::any_of(t.items, [](const Item& i) { return i.label == "Fade 1"; }); });
+    REQUIRE(stereoLeft != before.tracks.end());
+    const auto fade = named(*stereoLeft, "Fade 1");
+    REQUIRE(fade.rendered == Rendered::crossfade);
+    const auto incoming = std::ranges::find_if(stereoLeft->items, [&](const Item& i) { return i.start == fade.start + fade.length; });
+    REQUIRE(incoming != stereoLeft->items.end());
+    const auto shortBy = fade.length / 4;
+    REQUIRE(session.execute("shorten handle", [&](edit::Transaction& tx) -> Result<void> {
+        return edit::setProperty(tx, *incoming->clip, doc.model().findProperty("SourceClip", "StartTime")->pid, Value(fade.length - shortBy));
+    }));
+
+    const auto report = convertAll(session);
+    CHECK(report.shortened >= 1);
+    CHECK(report.converted + report.shortened + report.cuts + report.kept == 8);
+    CHECK(std::ranges::any_of(report.notes, [&](const std::string& n) { return n.contains("crossfade shortened") && n.contains(std::format("to {} samples", fade.length - shortBy)); }));
+    CHECK(errorCount(doc) == 0);
+    const auto after = composition(doc);
+    for (const auto& t : after.tracks)
+    {
+        CHECK(t.length == track(before, t.name).length);
+    }
+    const auto shortened = std::ranges::find(after.tracks, stereoLeft->slotId, &Track::slotId);
+    REQUIRE(transitions(*shortened).size() == 1);
+    CHECK(transitions(*shortened).front().length == fade.length - shortBy);
+    CHECK(transitions(*shortened).front().start == fade.start + shortBy);
+    CHECK(errorCount(reopen(session)) == 0);
+}
+
+TEST_CASE("Converting rendered fades in a file without any changes nothing", "[timeline][rendered][edit][batch]")
+{
+    auto session = openSession(kSampleAccurate);
+    const auto report = convertAll(session);
+    CHECK(report.converted + report.shortened + report.cuts + report.kept + report.mobsDeleted == 0);
+    CHECK(session.history().empty());
+}
+
+namespace
+{
+
+auto removeAllFades(edit::Session& session) -> ops::FadeRemovalReport
+{
+    ops::FadeRemovalReport report;
+    const auto ran = session.execute("remove fades", [&](edit::Transaction& tx) -> Result<void> {
+        auto r = ops::removeRenderedFades(tx);
+        if (!r)
+        {
+            return std::unexpected(r.error());
+        }
+        report = *r;
+        return {};
+    });
+    INFO((ran ? std::string{} : ran.error().message));
+    REQUIRE(ran);
+    return report;
+}
+
+auto setName(edit::Session& session, ObjectId mob, const std::string& name) -> void
+{
+    const auto& doc = session.document();
+    REQUIRE(session.execute("rename", [&](edit::Transaction& tx) -> Result<void> { return edit::setProperty(tx, mob, doc.model().findProperty("Mob", "Name")->pid, Value(name)); }));
+}
+
+}
+
+TEST_CASE("Removing rendered fades leaves cuts with the unfaded audio", "[timeline][rendered][edit][batch]")
+{
+    auto session = openSession(kFrameAligned);
+    const auto& doc = session.document();
+    const auto before = composition(doc);
+    const auto fade = named(track(before, "mono"), "Fade ");
+    const auto report = removeAllFades(session);
+    CHECK(report.cuts == 3);
+    CHECK(report.silenced == 0);
+    CHECK(report.notes.empty());
+    CHECK(report.mobsDeleted >= 9);
+    CHECK(fadeMobs(doc) == 0);
+    CHECK(errorCount(doc) == 0);
+    const auto after = composition(doc);
+    for (const auto& t : after.tracks)
+    {
+        CHECK(t.length == track(before, t.name).length);
+        CHECK(std::ranges::none_of(t.items, [](const Item& i) { return i.rendered != Rendered::none || i.kind == ItemKind::transition; }));
+    }
+    const auto mono = track(after, "mono");
+    CHECK(named(mono, "mono_01-02").length == 3);
+    CHECK(named(mono, "mono_01-03").start == fade.start + fade.length);
+    const auto surround = track(after, "5.1");
+    const auto fadeIn = named(track(before, "5.1"), "Fade ");
+    CHECK(named(surround, "5.1_01-01").start == fadeIn.start);
+    CHECK(named(surround, "5.1_01-01").length == named(track(before, "5.1"), "5.1_01-01").length + fadeIn.length);
+    CHECK(errorCount(reopen(session)) == 0);
+
+    REQUIRE(session.undo());
+    CHECK(composition(doc).tracks == before.tracks);
+}
+
+TEST_CASE("Removing rendered fades keeps transitions", "[timeline][rendered][edit][batch]")
+{
+    auto session = openSession(kFrameAligned);
+    REQUIRE(convertAll(session).converted == 3);
+    const auto converted = composition(session.document());
+    const auto report = removeAllFades(session);
+    CHECK(report.cuts + report.silenced + report.mobsDeleted == 0);
+    CHECK(layout(composition(session.document())) == layout(converted));
+}
+
+TEST_CASE("Removing rendered fades with short handles leaves silence and says where", "[timeline][rendered][edit][batch]")
+{
+    auto session = openSession("protools/split_mono_linked.aaf");
+    const auto& doc = session.document();
+    const auto before = composition(doc);
+    const auto withFade = std::ranges::find_if(before.tracks, [](const Track& t) { return std::ranges::any_of(t.items, [](const Item& i) { return i.label == "Fade 3"; }); });
+    REQUIRE(withFade != before.tracks.end());
+    const auto fade = named(*withFade, "Fade 3");
+    REQUIRE(fade.rendered == Rendered::fadeIn);
+    const auto clip = std::ranges::find_if(withFade->items, [&](const Item& i) { return i.start == fade.start + fade.length; });
+    REQUIRE(clip != withFade->items.end());
+    const auto handleLeft = fade.length / 4;
+    REQUIRE(session.execute("shorten handle", [&](edit::Transaction& tx) -> Result<void> {
+        return edit::setProperty(tx, *clip->clip, doc.model().findProperty("SourceClip", "StartTime")->pid, Value(handleLeft));
+    }));
+
+    const auto report = removeAllFades(session);
+    CHECK(report.silenced == 1);
+    CHECK(report.cuts == 7);
+    REQUIRE(report.notes.size() == 1);
+    CHECK(report.notes.front().contains(std::format("fade-in replaced with {} samples of silence", fade.length - handleLeft)));
+    CHECK(errorCount(doc) == 0);
+    const auto after = composition(doc);
+    for (const auto& t : after.tracks)
+    {
+        CHECK(t.length == track(before, t.name).length);
+    }
+    const auto shortened = std::ranges::find(after.tracks, withFade->slotId, &Track::slotId);
+    const auto extended = std::ranges::find_if(shortened->items, [](const Item& i) { return i.source && i.source->startTime == 0; });
+    REQUIRE(extended != shortened->items.end());
+    CHECK(extended->start == fade.start + fade.length - handleLeft);
+}
+
+TEST_CASE("Removing rendered fades silences regions made of fades", "[timeline][rendered][edit][batch]")
+{
+    auto session = openSession(kFrameAligned);
+    const auto& doc = session.document();
+    const auto mono = track(composition(doc), "mono");
+    for (const auto* name : { "mono_01-02", "mono_01-03" })
+    {
+        const auto mob = Projector(doc).findMob(named(mono, name).source->mobId);
+        REQUIRE(mob);
+        setName(session, *mob, "Fade ");
+    }
+    const auto regions = track(composition(doc), "mono");
+    REQUIRE(std::ranges::count(regions.items, Rendered::region, &Item::rendered) == 3);
+    const auto report = removeAllFades(session);
+    CHECK(report.silenced == 3);
+    CHECK(errorCount(doc) == 0);
+    const auto after = track(composition(doc), "mono");
+    CHECK(after.length == mono.length);
+    CHECK(std::ranges::none_of(after.items, [](const Item& i) { return i.rendered != Rendered::none; }));
+    CHECK(clips(after).size() == clips(mono).size() - 3);
 }
