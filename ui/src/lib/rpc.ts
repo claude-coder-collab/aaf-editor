@@ -271,6 +271,18 @@ export interface SampleAccurateEditReport {
   essenceDeleted: number;
 }
 
+export interface FadeConversionReport {
+  changes: ChangeSet;
+  converted: number;
+  shortened: number;
+  cuts: number;
+  kept: number;
+  mobsDeleted: number;
+  essenceDeleted: number;
+  /// One line for each fade that was shortened, cut or kept, saying where it is.
+  notes: string[];
+}
+
 export class RpcClient {
   private nextId = 0;
   private readonly handlers = new Set<EventHandler>();
@@ -325,6 +337,7 @@ export class RpcClient {
   mobs = () => this.call<MobSummary[]>("timeline.mobs");
   timelineOp = (params: Record<string, unknown>) => this.call<{ changes: ChangeSet; id?: number; count?: number; warnings?: string[] }>("timeline.op", params);
   removeSampleAccurateEdits = () => this.call<SampleAccurateEditReport>("timeline.op", { op: "removeSampleAccurateEdits" });
+  convertRenderedFades = () => this.call<FadeConversionReport>("timeline.op", { op: "convertRenderedFades" });
   timeline = async (mob: number, changed?: number[]) => expandTimeline(await this.call<WireTimeline>("timeline.get", changed ? { mob, changed } : { mob }));
   resolve = (clip: number) => this.call<SourceChain>("timeline.resolve", { clip });
   extractEssence = (id: number, path: string) => this.call<{ size: number }>("essence.extract", { id, path });

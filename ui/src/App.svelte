@@ -32,7 +32,7 @@
 
   function notify(text: string, kind: "error" | "info" = "error") {
     message = { text, kind };
-    if (kind === "info") setTimeout(() => message?.text === text && (message = null), 3000);
+    if (kind === "info" && !text.includes("\n")) setTimeout(() => message?.text === text && (message = null), 3000);
   }
 
   async function guard(action: () => Promise<unknown>) {
@@ -477,6 +477,9 @@
     justify-content: space-between;
     padding: 6px 10px;
     font-size: 12px;
+  }
+  .message span {
+    white-space: pre-line;
   }
   .message.error {
     background: var(--warn-bg);

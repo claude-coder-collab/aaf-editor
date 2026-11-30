@@ -85,6 +85,30 @@ struct SampleAccurateEditReport
 /// they reference, and those mobs' EssenceData.
 [[nodiscard]] auto removeSampleAccurateEdits(edit::Transaction& tx) -> Result<SampleAccurateEditReport>;
 
+struct FadeConversionReport
+{
+    /// Rendered fades replaced with a dissolve of the same length.
+    std::size_t converted = 0;
+    /// Replaced with a shorter dissolve, because the clips have too little media handle.
+    std::size_t shortened = 0;
+    /// Crossfades replaced with a cut, because the clips have too little handle for any dissolve.
+    std::size_t cuts = 0;
+    /// Left as rendered audio, because the clips have too little handle to cover it.
+    std::size_t kept = 0;
+    std::size_t mobsDeleted = 0;
+    std::size_t essenceDeleted = 0;
+    /// One line for each fade that was shortened, cut or kept, saying where it is.
+    std::vector<std::string> notes;
+};
+
+/// Replaces Pro Tools' rendered fades and crossfades (`Rendered`) with Audio Dissolve transitions, as Media Composer
+/// writes them, extending the clips into their media handles so that timing is unchanged. Each dissolve covers the
+/// rendered fade if the handles allow, else the longest span within it they allow; a crossfade with no room for one
+/// becomes a cut, and a fade that cannot be covered at all stays rendered. Fade-ins and fade-outs dissolve from and
+/// to filler. Then deletes the "Fade" mobs nothing uses any more, as `removeSampleAccurateEdits` does. Does nothing
+/// unless Pro Tools wrote the file.
+[[nodiscard]] auto convertRenderedFades(edit::Transaction& tx) -> Result<FadeConversionReport>;
+
 /// Copies an object and everything it strongly references. Copied set elements keep their keys, which stay unique
 /// because keys only need to be unique within their set.
 [[nodiscard]] auto deepCopy(edit::Transaction& tx, ObjectId id) -> Result<ObjectId>;
