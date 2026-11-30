@@ -477,6 +477,12 @@ Status: **projection and editing implemented**; grouping split-to-mono tracks an
   - Then the "Fade" mobs are deleted as "Sample accurate edit" mobs are (above), with their sources and EssenceData.
   - The whole process is one command ("Convert rendered fades to crossfades"), validated, atomic and undoable; a file with nothing to convert records no step.
   - On the fixtures: `multichannel_frame_aligned.aaf` converts 3 fades (a mono and a stereo crossfade, a 5.1 fade-in) and deletes 27 mobs; `split_mono_linked.aaf` converts 8 and deletes 24 mobs and 8 EssenceData. Results validate with 0 errors and read back in pyaaf2 with the structure above.
+- **Deleting rendered fades** (`removeRenderedFades(tx) -> FadeRemovalReport{cuts, silenced, mobsDeleted, essenceDeleted, notes}`, the Batch menu's third process):
+  - Does nothing unless Pro Tools wrote the file. It edits the same slots as the conversion, classifies each track once and works from last to first. It acts on **crossfades, fade-ins, fade-outs** and **regions** whose own mob is a "Fade" mob. Seams, regions of seam frames and **Transitions are left alone** (real dissolves, including those the conversion makes, are supported by Media Composer and kept).
+  - Handles `hA` and `hB` are as for the conversion. A fade-out gives `before = min(hA, L)` to the clip before; a fade-in gives `after = min(hB, L)` to the clip after (its StartTime moving back). A crossfade aims for ⌈L/2⌉ before and ⌊L/2⌋ after: `after = min(hB, ⌊L/2⌋)`, `before = min(hA, L − after)`, then `after = min(hB, L − before)`, so a short handle on one side is made up from the other.
+  - The rendered clip is removed, and `L − before − after`, if positive, is replaced by Filler at the same place (a **silenced** fade, with a note "<track> at <seconds> s: crossfade replaced with 2 frames of silence (too little media handle)"). Otherwise it is a **cut**. A region becomes Filler of its length (silenced, no note).
+  - Then the "Fade" mobs are deleted as for the conversion. One command ("Delete rendered fades"), validated, atomic and undoable; a file with nothing to delete records no step.
+  - On the fixtures: `multichannel_frame_aligned.aaf` gives 3 cuts and deletes 27 mobs; after the conversion it changes nothing.
 - **Validation**: each input of an Audio Channel Combiner must have the group's length (an **error**: the channels are one clip). The session validates the parents of touched objects as well, so an edit to one channel that breaks this is refused.
 
 ## 7. Layer 4: Edit session (`libaafedit`)
@@ -702,6 +708,7 @@ Status: **implemented (M5)**. The bridge is a standalone library (`Server`), tes
       - `removeFade {item}` (§6.2);
       - `removeSampleAccurateEdits` → `{cuts, silenced, mobsDeleted, essenceDeleted}` (§6.2).
       - `convertRenderedFades` → `{converted, shortened, cuts, kept, mobsDeleted, essenceDeleted, notes}` (§6.2).
+      - `removeRenderedFades` → `{cuts, silenced, mobsDeleted, essenceDeleted, notes}` (§6.2).
       Any operation may also return `warnings` (strings), for example when rendered fades were replaced with cuts.
 - **Events**: `doc.opened` (info), `doc.changed` (`{changes, info, mobsChanged}`, from the session listener) and `doc.state` (info, after a save).
   - `mobsChanged` is true when `timeline.mobs` may return something different:
@@ -737,6 +744,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
   - **Batch menu** (`components/Menu.svelte`, a generic in-page drop-down: button with `aria-haspopup`, items with `role="menuitem"` whose tooltip is the description; it closes on a pick, Escape or a click outside). Its items come from `lib/batch.ts`, where each `BatchProcess` is `{id, label, description, run(client) → summary}`. The menu is disabled while no file is open or a request is running. A run's summary goes to the message bar as information, and errors as errors. Processes:
     - **Remove sample-accurate edits** (`timeline.op removeSampleAccurateEdits`). The summary (`sampleAccurateEditSummary`, unit-tested) reads "Removed 17 sample-accurate edits (10 cuts, 7 silenced); deleted 180 unused mobs.", or "No sample-accurate edits found.".
     - **Convert rendered fades to crossfades** (`timeline.op convertRenderedFades`). The summary (`fadeConversionSummary`, unit-tested) reads "Converted 6 of 8 rendered fades to crossfades (5 shortened, 1 cut instead, 1 left rendered); deleted 27 unused mobs.", or "No rendered fades found.", followed by up to five of the report's notes, one per line, and "…and N more.".
+    - **Delete rendered fades** (`timeline.op removeRenderedFades`). The summary (`fadeRemovalSummary`, unit-tested) reads "Deleted 4 rendered fades (3 cuts, 1 with silence); deleted 27 unused mobs.", or "No rendered fades found.", followed by notes as for the conversion.
   - The message bar keeps line breaks. An information message with more than one line stays until dismissed; a one-line one clears after 3 s.
   - The object tree on the left, virtualised (24 px rows, only visible rows rendered), with search results above it.
   - The property panel on the right.
@@ -901,7 +909,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
   - Covered flows:
     - Inspector: open through the Open button (the window title is set); search and select a mob; rename it (panel, dirty marker, history and timeline name update); Ctrl+Z undo and Redo; inline rejection of an invalid integer; Validate reports 0 errors; Save As a copy, which `aaftool validate` accepts and which contains the edit.
     - Timeline: click-select a clip (the source chain shows); Lift and Undo; split at a playhead set on the ruler with the S key; trim a tail by dragging its edge; add a sound track; on an Audio Gain clip away from transitions, clicking the body selects the SourceClip (with its source chain) and clicking the badge selects the OperationGroup, labelled "Audio Gain".
-    - Batch (`batch.spec.ts`): on `multichannel_wav.aaf`, Batch → Remove sample-accurate edits leaves no seams or regions, shows the summary and closes the menu; Undo brings back all 17. On `multichannel_frame_aligned.aaf`, Batch → Convert rendered fades to crossfades leaves no rendered fades and 3 transitions, and shows the summary.
+    - Batch (`batch.spec.ts`): on `multichannel_wav.aaf`, Batch → Remove sample-accurate edits leaves no seams or regions, shows the summary and closes the menu; Undo brings back all 17. On `multichannel_frame_aligned.aaf`, Batch → Convert rendered fades to crossfades leaves no rendered fades and 3 transitions, and shows the summary; Batch → Delete rendered fades leaves no rendered fades and shows "Deleted 3 rendered fades (3 cuts); deleted 27 unused mobs.".
   - Browsers: the engines behind each platform's webview. Chromium and WebKit on Linux, WebKit on macOS (as in WKWebView), and Edge on Windows (as in WebView2). The projects are `chromium`, `webkit` and `msedge`.
 
 ## 11. CI/CD (GitHub Actions, frugal)
@@ -1008,6 +1016,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
 
 | 2026-11-27 | Whole-file processes live in a toolbar Batch menu, each one undoable command |
 | 2026-11-30 | Rendered fades are converted to Media Composer Audio Dissolves, since no Pro Tools export (either Media Composer compatibility setting) writes a Transition to copy, and Pro Tools imports Media Composer's dissolves as fades. Where handles are short a fade is shortened to fit, a crossfade with no room becomes a cut, and one that cannot be covered stays rendered; fades are never deleted, which would leave a gap or an abrupt edit. The original fade shape cannot be recovered from rendered audio, so the dissolve is linear and Pro Tools applies its own default shape |
+| 2026-11-30 | Deleting rendered fades restores the unfaded audio from the handles, with silence for what they cannot cover (as for sample-accurate edits), and only touches Pro Tools' rendered fades: real transitions are kept, because Media Composer supports them |
 | 2026-11-30 | A keyframed effect whose control points all hold one value no longer locks a clip's length: Pro Tools wraps every clip of a linked-media export in such clip gain |
 | 2026-11-27 | Removing sample-accurate edits removes every one: frames that cannot become a cut (rendered regions, short handles, keyframed clip gain) become silence, at the owner's request, even though regions can hold short clips that exist nowhere else. The unused "Sample accurate edit" mobs, and what only they reference, are deleted with them |
 

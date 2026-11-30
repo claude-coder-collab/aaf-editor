@@ -1480,6 +1480,28 @@ struct FadeLocator
     }
 };
 
+auto locatorFor(const Access& a, const TrackRef& track) -> FadeLocator
+{
+    const auto slotName = a.string(track.slot, "MobSlot", "SlotName");
+    return { slotName.empty() ? std::format("Track {}", a.integer(track.slot, "MobSlot", "SlotID").value_or(0)) : slotName,
+        a.rational(track.slot, "TimelineMobSlot", "EditRate").value_or(Rational{}) };
+}
+
+/// The slots of every attached composition that already hold a sequence (see `existingSequence`).
+auto compositionSequenceSlots(const Access& a) -> std::vector<ObjectId>
+{
+    const ClassFilter isComposition(a.doc_, "CompositionMob");
+    std::vector<ObjectId> slots;
+    for (ObjectId i = 0; i < a.doc_.objectCount(); ++i)
+    {
+        if (isComposition(i) && a.doc_.isAttached(i))
+        {
+            std::ranges::copy_if(a.children(i, "Mob", "Slots"), std::back_inserter(slots), [&](ObjectId slot) -> bool { return existingSequence(a, slot).has_value(); });
+        }
+    }
+    return slots;
+}
+
 auto replaceFadeAt(edit::Transaction& tx, const TrackRef& track, std::size_t index, std::span<const ObjectId> replacement) -> Result<void>
 {
     if (auto removed = removeAt(tx, track, index); !removed)
@@ -1596,9 +1618,7 @@ auto convertRenderedFadesIn(edit::Transaction& tx, const TrackRef& track, std::o
     const Access a(tx.document());
     const auto initial = entries(a, track.sequence);
     const auto roles = renderedRoles(tx.document(), initial);
-    const auto slotName = a.string(track.slot, "MobSlot", "SlotName");
-    const FadeLocator where{ slotName.empty() ? std::format("Track {}", a.integer(track.slot, "MobSlot", "SlotID").value_or(0)) : slotName,
-        a.rational(track.slot, "TimelineMobSlot", "EditRate").value_or(Rational{}) };
+    const auto where = locatorFor(a, track);
     bool changed = false;
     for (std::size_t i = initial.size(); i-- > 0;)
     {
@@ -1608,6 +1628,105 @@ auto convertRenderedFadesIn(edit::Transaction& tx, const TrackRef& track, std::o
             continue;
         }
         if (auto r = convertFade(tx, track, i, role, where, defs, report); !r)
+        {
+            return r;
+        }
+        changed = true;
+    }
+    return changed ? normalize(tx, track) : Result<void>{};
+}
+
+/// Removes the rendered fade, crossfade or fade region at `index` (role `role`), as `removeRenderedFades` describes.
+auto removeFadeAt(edit::Transaction& tx, const TrackRef& track, std::size_t index, Rendered role, const FadeLocator& where, FadeRemovalReport& report) -> Result<void>
+{
+    const Access a(tx.document());
+    const auto list = entries(a, track.sequence);
+    const auto length = list[index].length;
+    std::int64_t before = 0;
+    std::int64_t after = 0;
+    if (role == Rendered::fadeOut)
+    {
+        before = std::min(handle(a, list[index - 1], true, length), length);
+    }
+    else if (role == Rendered::fadeIn)
+    {
+        after = std::min(handle(a, list[index + 1], false, length), length);
+    }
+    else if (role == Rendered::crossfade)
+    {
+        const auto hA = handle(a, list[index - 1], true, length);
+        const auto hB = handle(a, list[index + 1], false, length);
+        after = std::min(hB, length / 2);
+        before = std::min(hA, length - after);
+        after = std::min(hB, length - before);
+    }
+    const auto gap = length - before - after;
+    if (before > 0)
+    {
+        if (auto r = setSegmentLength(tx, list[index - 1].id, list[index - 1].length + before); !r)
+        {
+            return r;
+        }
+    }
+    if (after > 0)
+    {
+        if (auto r = setSegmentLength(tx, list[index + 1].id, list[index + 1].length + after); !r)
+        {
+            return r;
+        }
+        if (auto r = adjustStart(tx, list[index + 1].id, -after); !r)
+        {
+            return r;
+        }
+    }
+    std::vector<ObjectId> replacement;
+    if (gap > 0)
+    {
+        auto silence = makeFiller(tx, track, gap);
+        if (!silence)
+        {
+            return propagate(silence);
+        }
+        replacement.push_back(*silence);
+    }
+    if (auto r = replaceFadeAt(tx, track, index, replacement); !r)
+    {
+        return r;
+    }
+    if (role == Rendered::region)
+    {
+        ++report.silenced;
+    }
+    else if (gap == 0)
+    {
+        ++report.cuts;
+    }
+    else
+    {
+        ++report.silenced;
+        report.notes.push_back(std::format("{}: {} replaced with {} of silence (too little media handle)", where.at(list[index].start), describe(role), where.units(gap)));
+    }
+    return {};
+}
+
+auto removeRenderedFadesIn(edit::Transaction& tx, const TrackRef& track, FadeRemovalReport& report) -> Result<void>
+{
+    const Access a(tx.document());
+    const Projector projector(tx.document());
+    const auto initial = entries(a, track.sequence);
+    const auto roles = renderedRoles(tx.document(), initial);
+    const auto where = locatorFor(a, track);
+    bool changed = false;
+    for (std::size_t i = initial.size(); i-- > 0;)
+    {
+        const auto role = roles[i];
+        const bool fade = role == Rendered::crossfade || role == Rendered::fadeIn || role == Rendered::fadeOut;
+        const bool fadeRegion = role == Rendered::region && renderedNameOf(a, projector, initial[i].id) == RenderedName::fade;
+        if (!fade && !fadeRegion)
+        {
+            continue;
+        }
+        if (auto r = removeFadeAt(tx, track, i, role, where, report); !r)
         {
             return r;
         }
@@ -2282,28 +2401,45 @@ auto convertRenderedFades(edit::Transaction& tx) -> Result<FadeConversionReport>
         return report;
     }
     const Access a(tx.document());
-    const ClassFilter isComposition(tx.document(), "CompositionMob");
-    std::vector<ObjectId> slots;
-    for (ObjectId i = 0; i < tx.document().objectCount(); ++i)
-    {
-        if (isComposition(i) && tx.document().isAttached(i))
-        {
-            std::ranges::copy(a.children(i, "Mob", "Slots"), std::back_inserter(slots));
-        }
-    }
     std::optional<DissolveDefinitions> defs;
-    for (const auto slot : slots)
+    for (const auto slot : compositionSequenceSlots(a))
     {
-        if (!existingSequence(a, slot))
-        {
-            continue;
-        }
         auto track = openTrack(tx, slot);
         if (!track)
         {
             return propagate(track);
         }
         if (auto r = convertRenderedFadesIn(tx, *track, defs, report); !r)
+        {
+            return propagate(r);
+        }
+    }
+    DeletionCounts deleted;
+    if (auto r = deleteUnusedRenderedMobs(tx, RenderedName::fade, deleted); !r)
+    {
+        return propagate(r);
+    }
+    report.mobsDeleted = deleted.mobs;
+    report.essenceDeleted = deleted.essence;
+    return report;
+}
+
+auto removeRenderedFades(edit::Transaction& tx) -> Result<FadeRemovalReport>
+{
+    FadeRemovalReport report;
+    if (!writtenByProTools(tx.document()))
+    {
+        return report;
+    }
+    const Access a(tx.document());
+    for (const auto slot : compositionSequenceSlots(a))
+    {
+        auto track = openTrack(tx, slot);
+        if (!track)
+        {
+            return propagate(track);
+        }
+        if (auto r = removeRenderedFadesIn(tx, *track, report); !r)
         {
             return propagate(r);
         }

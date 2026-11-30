@@ -33,3 +33,14 @@ test("converts rendered fades to crossfades from the Batch menu", async ({ edito
   await expect.poll(() => count("fades")).toBe(0);
   await expect.poll(() => count("transitions")).toBe(3);
 });
+
+test("deletes rendered fades from the Batch menu", async ({ editor }) => {
+  const { page } = editor;
+  await editor.open(editor.copy("protools/multichannel_frame_aligned.aaf"));
+  const fades = () => page.evaluate(() => (window.__aafTimeline?.tracks() ?? []).flatMap((t) => t.items.filter((i) => i.rendered !== undefined && i.rendered !== "none")).length);
+  await expect.poll(fades).toBe(3);
+  await page.getByRole("button", { name: "Batch" }).click();
+  await page.getByRole("menuitem", { name: "Delete rendered fades" }).click();
+  await expect(page.locator(".message.info")).toContainText("Deleted 3 rendered fades (3 cuts); deleted 27 unused mobs.");
+  await expect.poll(fades).toBe(0);
+});

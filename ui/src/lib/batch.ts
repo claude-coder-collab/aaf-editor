@@ -1,4 +1,4 @@
-import type { FadeConversionReport, RpcClient, SampleAccurateEditReport } from "./rpc";
+import type { FadeConversionReport, FadeRemovalReport, RpcClient, SampleAccurateEditReport } from "./rpc";
 
 export interface BatchProcess {
   id: string;
@@ -31,8 +31,20 @@ export function fadeConversionSummary(r: FadeConversionReport): string {
     r.kept > 0 ? `${r.kept.toLocaleString()} left rendered` : "",
   ].filter(Boolean);
   const head = `Converted ${done.toLocaleString()} of ${plural(total, "rendered fade")} to crossfades${parts.length ? ` (${parts.join(", ")})` : ""}${mobs ? `; deleted ${mobs}` : ""}.`;
-  const shown = r.notes.slice(0, kMaxNotes);
-  const more = r.notes.length - shown.length;
+  return withNotes(head, r.notes);
+}
+
+export function fadeRemovalSummary(r: FadeRemovalReport): string {
+  const total = r.cuts + r.silenced;
+  const mobs = r.mobsDeleted > 0 ? plural(r.mobsDeleted, "unused mob") : "";
+  if (total === 0) return mobs ? `Deleted ${mobs}.` : "No rendered fades found.";
+  const how = [r.cuts > 0 ? plural(r.cuts, "cut") : "", r.silenced > 0 ? `${r.silenced.toLocaleString()} with silence` : ""].filter(Boolean).join(", ");
+  return withNotes(`Deleted ${plural(total, "rendered fade")} (${how})${mobs ? `; deleted ${mobs}` : ""}.`, r.notes);
+}
+
+function withNotes(head: string, notes: string[]): string {
+  const shown = notes.slice(0, kMaxNotes);
+  const more = notes.length - shown.length;
   return [head, ...shown, ...(more > 0 ? [`…and ${more.toLocaleString()} more.`] : [])].join("\n");
 }
 
@@ -50,5 +62,12 @@ export const batchProcesses: BatchProcess[] = [
     description:
       "Replaces Pro Tools’ rendered fades and crossfades with real crossfades (Media Composer audio dissolves) that Pro Tools imports as fades, using the clips’ media handles. A fade is shortened where the handles are too short, a crossfade with no room becomes a cut, and a fade that cannot be covered stays rendered. Then deletes the fade clips nothing uses any more.",
     run: async (client) => fadeConversionSummary(await client.convertRenderedFades()),
+  },
+  {
+    id: "removeRenderedFades",
+    label: "Delete rendered fades",
+    description:
+      "Deletes the fades, crossfades and fade regions Pro Tools renders for Media Composer, leaving the unfaded audio. Clips are extended over a fade using their media handles (a crossfade half to each); what the handles cannot cover becomes silence, as do rendered regions made of fades. Real crossfades (transitions) are kept. Then deletes the fade clips nothing uses any more.",
+    run: async (client) => fadeRemovalSummary(await client.removeRenderedFades()),
   },
 ];

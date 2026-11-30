@@ -109,6 +109,26 @@ struct FadeConversionReport
 /// unless Pro Tools wrote the file.
 [[nodiscard]] auto convertRenderedFades(edit::Transaction& tx) -> Result<FadeConversionReport>;
 
+struct FadeRemovalReport
+{
+    /// Rendered fades and crossfades replaced with a cut, the clips taking their length from their media handles.
+    std::size_t cuts = 0;
+    /// Rendered fades whose clips had too little handle (the rest became filler), and rendered regions of fades.
+    std::size_t silenced = 0;
+    std::size_t mobsDeleted = 0;
+    std::size_t essenceDeleted = 0;
+    /// One line for each fade that left silence or could not be removed, saying where it is.
+    std::vector<std::string> notes;
+};
+
+/// Removes Pro Tools' rendered fades (`Rendered`) from every composition, leaving the unfaded audio: a fade-out's
+/// length goes to the clip before it, a fade-in's to the clip after, and a crossfade's half to each (the earlier clip
+/// taking the odd unit), from their media handles; a crossfade whose handle on one side is short takes more from the
+/// other. What the handles cannot cover becomes filler, as do rendered regions made of fades. Transitions are left
+/// alone. Then deletes the "Fade" mobs nothing uses any more, as `removeSampleAccurateEdits` does. Does nothing
+/// unless Pro Tools wrote the file.
+[[nodiscard]] auto removeRenderedFades(edit::Transaction& tx) -> Result<FadeRemovalReport>;
+
 /// Copies an object and everything it strongly references. Copied set elements keep their keys, which stay unique
 /// because keys only need to be unique within their set.
 [[nodiscard]] auto deepCopy(edit::Transaction& tx, ObjectId id) -> Result<ObjectId>;

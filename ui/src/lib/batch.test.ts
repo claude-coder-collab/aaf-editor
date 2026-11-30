@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fadeConversionSummary, sampleAccurateEditSummary } from "./batch";
+import { fadeConversionSummary, fadeRemovalSummary, sampleAccurateEditSummary } from "./batch";
 
 const changes = { objects: [], created: [], properties: [], referencedPropertiesChanged: false };
 
@@ -39,5 +39,20 @@ describe("fadeConversionSummary", () => {
     expect(lines[0]).toBe("Converted 6 of 8 rendered fades to crossfades (5 shortened, 1 cut instead, 1 left rendered).");
     expect(lines.slice(1, 6)).toEqual(notes.slice(0, 5));
     expect(lines[6]).toBe("…and 2 more.");
+  });
+});
+
+describe("fadeRemovalSummary", () => {
+  const report = { changes, cuts: 0, silenced: 0, mobsDeleted: 0, essenceDeleted: 0, notes: [] as string[] };
+
+  it("reports nothing found", () => {
+    expect(fadeRemovalSummary(report)).toBe("No rendered fades found.");
+  });
+
+  it("counts cuts, silence and deleted mobs, with notes", () => {
+    const note = "A1 at 1.000 s: fade-in replaced with 2 frames of silence (too little media handle)";
+    expect(fadeRemovalSummary({ ...report, cuts: 3, silenced: 1, mobsDeleted: 27, notes: [note] })).toBe(
+      `Deleted 4 rendered fades (3 cuts, 1 with silence); deleted 27 unused mobs.\n${note}`,
+    );
   });
 });
