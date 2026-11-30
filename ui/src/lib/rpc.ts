@@ -1,3 +1,7 @@
+import type { RelinkReport } from "./relink";
+
+export type { RelinkReport } from "./relink";
+
 import { expandTimeline, type WireTimeline } from "./timelineWire";
 
 export type TaggedValue =
@@ -348,7 +352,7 @@ export class RpcClient {
   history = () => this.call<{ items: string[]; position: number }>("edit.history");
   search = (text: string, cls = "", limit = 200) => this.call<SearchHit[]>("search.query", { text, class: cls, limit });
   mobs = () => this.call<MobSummary[]>("timeline.mobs");
-  timelineOp = (params: Record<string, unknown>) => this.call<{ changes: ChangeSet; id?: number; count?: number; warnings?: string[] }>("timeline.op", params);
+  timelineOp = (params: Record<string, unknown>) => this.call<{ changes: ChangeSet; id?: number; count?: number; warnings?: string[] } & Partial<RelinkReport>>("timeline.op", params);
   removeSampleAccurateEdits = () => this.call<SampleAccurateEditReport>("timeline.op", { op: "removeSampleAccurateEdits" });
   convertRenderedFades = () => this.call<FadeConversionReport>("timeline.op", { op: "convertRenderedFades" });
   removeRenderedFades = () => this.call<FadeRemovalReport>("timeline.op", { op: "removeRenderedFades" });

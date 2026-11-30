@@ -38,4 +38,25 @@ auto confirmDialog(const std::string& message, const std::string& detail, const 
     return pfd::message(message, detail, pfd::choice::ok_cancel, pfd::icon::warning).result() == pfd::button::ok;
 }
 
+auto chooseFolderDialog(const std::string& title) -> std::optional<std::string>
+{
+    auto chosen = pfd::select_folder(title, "").result();
+    return chosen.empty() ? std::nullopt : std::optional(std::move(chosen));
+}
+
+auto volumeOf(const std::string& /*path*/) -> std::optional<VolumeInfo>
+{
+    return std::nullopt;
+}
+
+auto hasNativePrompt() -> bool
+{
+    return false;
+}
+
+auto promptDialog(const std::string& /*message*/, const std::string& /*initial*/) -> std::optional<std::string>
+{
+    return std::nullopt;
+}
+
 }

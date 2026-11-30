@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
 
   import { batchProcesses } from "./lib/batch";
+  import { ask } from "./lib/dialogs";
   import { buildMenus } from "./lib/menus";
   import { keepTabs, mainComposition } from "./lib/timelineTabs";
   import BottomPanel from "./lib/components/BottomPanel.svelte";
@@ -40,12 +41,6 @@
     const menus = buildMenus({ open: info.open, busy, canUndo: info.canUndo ?? false, canRedo: info.canRedo ?? false, undo: info.undo, redo: info.redo }, batchProcesses);
     void hostCommand<{ nativeShortcuts: boolean }>("setMenu", { menus, guardClose: info.open && (info.dirty ?? false) }).then((result) => (nativeMenu = result));
   });
-
-  /// Asks the user to confirm, natively where the host can.
-  async function ask(message: string, detail: string, ok: string): Promise<boolean> {
-    const answer = await hostCommand<boolean>("confirm", { message, detail, ok });
-    return answer ?? confirm(`${message}\n\n${detail}`);
-  }
 
   /// True if the user lets unsaved changes go (or there are none).
   async function discardChanges(action: string): Promise<boolean> {
@@ -384,7 +379,7 @@
                 </span>
               {/each}
             </nav>
-            <TimelineView {client} mob={activeTimeline} {selected} {mobs} onselect={(id) => select(id, true)} onerror={(m) => notify(m, m.startsWith("Relinked") ? "info" : "error")} onwarning={(m) => notify(m, "info")} />
+            <TimelineView {client} mob={activeTimeline} {selected} {mobs} onselect={(id) => select(id, true)} onerror={(m) => notify(m)} onwarning={(m) => notify(m, "info")} />
           </div>
         {/if}
         <div class="properties">

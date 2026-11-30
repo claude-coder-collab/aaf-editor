@@ -73,4 +73,53 @@ auto confirmDialog(const std::string& message, const std::string& detail, const 
     return [alert runModal] == NSAlertFirstButtonReturn;
 }
 
+auto chooseFolderDialog(const std::string& title) -> std::optional<std::string>
+{
+    NSOpenPanel* panel = [NSOpenPanel openPanel];
+    panel.message = ns(title);
+    panel.prompt = @"Choose";
+    panel.canChooseFiles = NO;
+    panel.canChooseDirectories = YES;
+    panel.allowsMultipleSelection = NO;
+    if ([panel runModal] != NSModalResponseOK || panel.URL.path == nil)
+    {
+        return std::nullopt;
+    }
+    return std::string(panel.URL.path.UTF8String);
+}
+
+auto volumeOf(const std::string& path) -> std::optional<VolumeInfo>
+{
+    NSURL* url = [NSURL fileURLWithPath:ns(path)];
+    NSString* name = nil;
+    NSURL* root = nil;
+    if (![url getResourceValue:&name forKey:NSURLVolumeNameKey error:nil] || ![url getResourceValue:&root forKey:NSURLVolumeURLKey error:nil] || name == nil || root.path == nil)
+    {
+        return std::nullopt;
+    }
+    return VolumeInfo{name.UTF8String, root.path.UTF8String};
+}
+
+auto hasNativePrompt() -> bool
+{
+    return true;
+}
+
+auto promptDialog(const std::string& message, const std::string& initial) -> std::optional<std::string>
+{
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = ns(message);
+    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:@"Cancel"];
+    NSTextField* field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 24)];
+    field.stringValue = ns(initial);
+    alert.accessoryView = field;
+    alert.window.initialFirstResponder = field;
+    if ([alert runModal] != NSAlertFirstButtonReturn)
+    {
+        return std::nullopt;
+    }
+    return std::string(field.stringValue.UTF8String);
+}
+
 } // namespace aafedit

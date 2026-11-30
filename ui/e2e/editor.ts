@@ -65,6 +65,7 @@ class Core {
 export interface Host {
   openPath: string | null;
   savePath: string | null;
+  folderPath: string | null;
   titles: string[];
 }
 
@@ -80,7 +81,7 @@ export interface Editor {
 export const test = base.extend<{ editor: Editor }>({
   editor: async ({ page }, use, testInfo) => {
     const core = new Core();
-    const host: Host = { openPath: null, savePath: null, titles: [] };
+    const host: Host = { openPath: null, savePath: null, folderPath: null, titles: [] };
     await page.addInitScript(() => (window.__aafTest = true));
     await page.exposeFunction("aafRpc", async (request: string) => {
       const started = performance.now();
@@ -94,6 +95,7 @@ export const test = base.extend<{ editor: Editor }>({
     await page.exposeFunction("aafHost", (command: string, args: { title?: string }) => {
       if (command === "openDialog") return host.openPath;
       if (command === "saveDialog") return host.savePath;
+      if (command === "chooseFolder") return host.folderPath;
       if (command === "setTitle") host.titles.push(args.title ?? "");
       return null;
     });

@@ -108,6 +108,25 @@ auto hostCommand(Host& host, const std::string& command, const Json& options) ->
         const auto chosen = aafedit::saveFileDialog(data ? "Save file" : "Save AAF file", options.value("suggested", std::string{}), data);
         return chosen ? Json(*chosen) : Json(nullptr);
     }
+    if (command == "chooseFolder")
+    {
+        const auto chosen = aafedit::chooseFolderDialog(options.value("title", std::string("Choose a folder")));
+        return chosen ? Json(*chosen) : Json(nullptr);
+    }
+    if (command == "volumeOf")
+    {
+        const auto volume = aafedit::volumeOf(options.value("path", std::string{}));
+        return volume ? Json{ { "name", volume->name }, { "root", volume->root } } : Json(nullptr);
+    }
+    if (command == "prompt")
+    {
+        if (!aafedit::hasNativePrompt())
+        {
+            return { { "fallback", true } };
+        }
+        const auto text = aafedit::promptDialog(options.value("message", std::string{}), options.value("initial", std::string{}));
+        return { { "text", text ? Json(*text) : Json(nullptr) } };
+    }
     if (command == "confirm")
     {
         return aafedit::confirmDialog(options.value("message", std::string{}), options.value("detail", std::string{}), options.value("ok", std::string("OK")));

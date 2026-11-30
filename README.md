@@ -74,6 +74,7 @@ aaftool timeline file.aaf              # print the first composition's tracks an
 aaftool roundtrip in.aaf out.aaf       # load and save again (lossless)
 aaftool extract file.aaf --list        # list embedded media; extract with: extract file.aaf 0 out.bin
 aaftool rpc in.aaf --call timeline.op '{"op":"relink","find":"/old/","replace":"/new/"}' --save out.aaf
+aaftool rpc in.aaf --call timeline.op '{"op":"relinkToFolder","folder":"/Volumes/Media/Audio Files"}' --save out.aaf
 ```
 
 See [docs/aaftool.md](docs/aaftool.md) for every command.

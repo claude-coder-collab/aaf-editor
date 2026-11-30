@@ -19,6 +19,8 @@
 - Dropping a file on the window brings it to the front with keyboard focus.
 - The Timelines dropdown is gone: select a mob (in the tree or by search) and click Timeline. The search box is wider.
 - The main composition's timeline tab is always open and can't be closed.
+- **Relink…** now asks for a folder and points every media link at the file of the same name in it (or a subfolder), keeping the path form Pro Tools needs. The summary lists files it couldn't find. The old find-and-replace is **Edit Paths…**.
+- On macOS, the marker comment, Remove Track, Edit Paths and the property panel's reference questions use native dialogs; before, the Mac app silently cancelled them.
 
 ## 0.5.0
 
