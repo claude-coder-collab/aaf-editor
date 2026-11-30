@@ -753,7 +753,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
   - `lib/smoke.ts`.
   - `lib/components/`: `TreeView`, `PropertyPanel`, `ValueEditor` and `BottomPanel`.
 - **Layout**:
-  - A toolbar: the Timelines dropdown, search, and the file name with a dirty marker, object count and version. Without a native menu bar (in a browser) it also has Open, Save, Save As, Undo and Redo (whose tooltips name the step) and the in-page **Batch** menu.
+  - A toolbar: search (filling the free width, 160–720 px), and the file name with a dirty marker, object count and version. Without a native menu bar (in a browser) it also has Open, Save, Save As, Undo and Redo (whose tooltips name the step) and the in-page **Batch** menu.
   - **Batch menu** (`components/Menu.svelte`, a generic in-page drop-down: button with `aria-haspopup`, items with `role="menuitem"` whose tooltip is the description; it closes on a pick, Escape or a click outside). Its items come from `lib/batch.ts`, where each `BatchProcess` is `{id, label, description, run(client) → summary}`. The menu is disabled while no file is open or a request is running. A run's summary goes to the message bar as information, and errors as errors. Processes:
     - **Remove sample-accurate edits** (`timeline.op removeSampleAccurateEdits`). The summary (`sampleAccurateEditSummary`, unit-tested) reads "Removed 17 sample-accurate edits (10 cuts, 7 silenced); deleted 180 unused mobs.", or "No sample-accurate edits found.".
     - **Convert rendered fades to audio dissolves** (`timeline.op convertRenderedFades`). The summary (`fadeConversionSummary`, unit-tested) reads "Converted 6 of 8 rendered fades to audio dissolves (5 shortened, 1 cut instead, 1 left rendered); deleted 27 unused mobs.", or "No rendered fades found.", followed by up to five of the report's notes, one per line, and "…and N more.".
@@ -782,7 +782,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
   - Optional properties can be removed, and missing ones added. Missing required properties are flagged.
   - Edits commit on Enter or blur; Escape reverts.
 - **Timeline** (`TimelineView`, drawn on `<canvas>`, M6):
-  - **Opening**: a Timelines dropdown in the toolbar (top-level compositions are starred), a Timeline button on mob objects, and the first top-level composition opens with the file. Open timelines are tabs above the property panel. The panel is split roughly 50/50, and both views stay in sync.
+  - **Opening**: the Timeline button on a selected mob (found in the tree or by search), and the first top-level composition opens with the file. Open timelines are tabs above the property panel. The panel is split roughly 50/50, and both views stay in sync.
   - **Layout** (`timelineLayout.ts`):
     - rows ordered picture, sound, events, then the rest;
     - labels V1…, A1…, M1… for markers, TC/EC/DM/D for code and data tracks (ordinal numbers);
@@ -1032,6 +1032,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
 | 2026-11-30 | Rendered fades are converted to Media Composer Audio Dissolves, since no Pro Tools export (either Media Composer compatibility setting) writes a Transition to copy, and Pro Tools imports Media Composer's dissolves as fades. Where handles are short a fade is shortened to fit, a crossfade with no room becomes a cut, and one that cannot be covered stays rendered; fades are never deleted, which would leave a gap or an abrupt edit. The original fade shape cannot be recovered from rendered audio, so the dissolve is linear and Pro Tools applies its own default shape |
 | 2026-11-30 | Deleting rendered fades restores the unfaded audio from the handles, with silence for what they cannot cover (as for sample-accurate edits), and only touches Pro Tools' rendered fades: real transitions are kept, because Media Composer supports them |
 | 2026-11-30 | The menu bar is native (it was an in-window toolbar): the page sends a menu model and the host builds an NSMenu, Win32 menu or GtkMenuBar from it, so the menus stay defined in one place. macOS file dialogs are native in-process panels instead of portable-file-dialogs' `osascript`, which did not receive key equivalents. Quitting, closing and the window's close button ask about unsaved changes |
+| 2026-11-30 | The toolbar's Timelines dropdown is removed: it only opened a mob's timeline, which the Timeline button on a selected mob already does, and search finds mobs quickly. The search box takes its width |
 | 2026-11-30 | Messages float at the bottom of the window instead of pushing the content down from the top |
 | 2026-11-30 | A keyframed effect whose control points all hold one value no longer locks a clip's length: Pro Tools wraps every clip of a linked-media export in such clip gain |
 | 2026-11-27 | Removing sample-accurate edits removes every one: frames that cannot become a cut (rendered regions, short handles, keyframed clip gain) become silence, at the owner's request, even though regions can hold short clips that exist nowhere else. The unused "Sample accurate edit" mobs, and what only they reference, are deleted with them |

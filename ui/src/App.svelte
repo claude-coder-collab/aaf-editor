@@ -325,19 +325,10 @@
       <button onclick={undo} disabled={!info.canUndo} title={info.undo ? `Undo ${info.undo} (Ctrl+Z)` : "Undo"}>Undo</button>
       <button onclick={redo} disabled={!info.canRedo} title={info.redo ? `Redo ${info.redo} (Ctrl+Shift+Z)` : "Redo"}>Redo</button>
       <span class="sep"></span>
-    {/if}
-    <select class="mobs" disabled={!info.open || mobs.length === 0} value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) openTimeline(Number(v)); (e.currentTarget as HTMLSelectElement).value = ""; }}>
-      <option value="">Timelines…</option>
-      {#each mobs as m (m.id)}
-        <option value={String(m.id)}>{m.topLevel ? "★ " : ""}{m.name || "(unnamed)"} — {m.kind}</option>
-      {/each}
-    </select>
-    {#if !nativeMenu}
-      <span class="sep"></span>
       <Menu label="Batch" items={batchProcesses} disabled={!info.open || busy} onpick={runBatch} />
     {/if}
     <form class="search" onsubmit={(e) => (e.preventDefault(), search())}>
-      <input id="search" type="search" placeholder="Search names and IDs (Ctrl+F)" bind:value={query} disabled={!info.open} />
+      <input id="search" type="search" placeholder="Search names and IDs" bind:value={query} disabled={!info.open} />
     </form>
     <span class="file">
       {#if info.open}
@@ -517,8 +508,14 @@
     height: 20px;
     background: var(--border);
   }
+  .search {
+    flex: 1;
+    min-width: 160px;
+    max-width: 720px;
+  }
   .search input {
-    width: 260px;
+    width: 100%;
+    box-sizing: border-box;
   }
   .file {
     margin-left: auto;

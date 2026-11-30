@@ -88,7 +88,10 @@ test("adds a sound track", async ({ editor }) => {
 test("shows a clip inside effects as the clip, with its effects on a badge", async ({ editor }) => {
   const { page } = editor;
   await editor.open(editor.copy(SAMPLE));
-  await page.locator("select.mobs").selectOption({ label: "PLAYOUT 151630146.Copy.01 — composition" });
+  await page.locator("#search").fill("PLAYOUT 151630146.Copy.01");
+  await page.locator("#search").press("Enter");
+  await page.locator(".result").filter({ hasText: "CompositionMob" }).first().click();
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await expect(page.locator(".timeline .controls strong")).toHaveText("PLAYOUT 151630146.Copy.01");
   await expect.poll(async () => (await tracks(editor)).some((t) => t.items.some((i) => i.effects?.includes("Audio Gain")))).toBe(true);
   const wrapped = (await tracks(editor))
