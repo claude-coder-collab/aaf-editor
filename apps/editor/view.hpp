@@ -26,6 +26,8 @@ public:
     auto operator=(View&&) -> View& = delete;
 
     void setTitle(const std::string& title);
+    /// The native window: an NSWindow*, GtkWindow* or HWND.
+    [[nodiscard]] auto window() const -> void*;
     void setSize(int width, int height);
     void setHtml(const std::string& html);
     /// Runs `js` before each page load.

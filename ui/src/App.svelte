@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
 
   import { batchProcesses } from "./lib/batch";
+  import { buildMenus } from "./lib/menus";
   import BottomPanel from "./lib/components/BottomPanel.svelte";
   import Menu from "./lib/components/Menu.svelte";
   import PropertyPanel from "./lib/components/PropertyPanel.svelte";
@@ -29,6 +30,57 @@
   let mobs = $state<MobSummary[]>([]);
   let timelines = $state<number[]>([]);
   let activeTimeline = $state<number | null>(null);
+  /// Set once the host shows a native menu bar; then the in-window toolbar buttons are not needed.
+  let nativeMenu = $state<{ nativeShortcuts: boolean } | null>(null);
+
+  $effect(() => {
+    const menus = buildMenus({ open: info.open, busy, canUndo: info.canUndo ?? false, canRedo: info.canRedo ?? false, undo: info.undo, redo: info.redo }, batchProcesses);
+    void hostCommand<{ nativeShortcuts: boolean }>("setMenu", { menus, guardClose: info.open && (info.dirty ?? false) }).then((result) => (nativeMenu = result));
+  });
+
+  /// Asks the user to confirm, natively where the host can.
+  async function ask(message: string, detail: string, ok: string): Promise<boolean> {
+    const answer = await hostCommand<boolean>("confirm", { message, detail, ok });
+    return answer ?? confirm(`${message}\n\n${detail}`);
+  }
+
+  /// True if the user lets unsaved changes go (or there are none).
+  async function discardChanges(action: string): Promise<boolean> {
+    if (!info.open || !info.dirty) return true;
+    return ask(`Discard unsaved changes to ${info.name}?`, `${action} will lose the changes that have not been saved.`, "Discard");
+  }
+
+  async function close() {
+    if (!client) return;
+    if (!info.open) {
+      await quit();
+      return;
+    }
+    if (!(await discardChanges("Closing the file"))) return;
+    await guard(async () => {
+      await reloadDocument(await client.close());
+      await hostCommand("setTitle", { title: "AAF Editor" });
+    });
+  }
+
+  async function quit() {
+    if (!(await discardChanges("Quitting"))) return;
+    await hostCommand("quit", { code: 0 });
+  }
+
+  const inTextField = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+
+  function menu(id: string) {
+    if (id.startsWith("batch:")) void runBatch(id.slice("batch:".length));
+    else if (id === "open") void open();
+    else if (id === "save") void save();
+    else if (id === "saveAs") void save(true);
+    else if (id === "close") void close();
+    else if (id === "quit") void quit();
+    else if (id === "undo") inTextField() ? document.execCommand("undo") : void undo();
+    else if (id === "redo") inTextField() ? document.execCommand("redo") : void redo();
+    else if (id === "find") document.getElementById("search")?.focus();
+  }
 
   function notify(text: string, kind: "error" | "info" = "error") {
     message = { text, kind };
@@ -119,7 +171,7 @@
     if (!client) return;
     const target = path ?? (await hostCommand<string | null>("openDialog"));
     if (!target) return;
-    if (info.open && info.dirty && !confirm(`${info.name} has unsaved changes. Discard them and open ${fileName(target)}?`)) return;
+    if (!(await discardChanges(`Opening ${fileName(target)}`))) return;
     await guard(async () => reloadDocument(await client.open(target)));
   }
 
@@ -210,13 +262,15 @@
     });
   }
 
+  /// Shortcuts the page handles itself: all of them in a browser and on Windows, none where the native menus do.
   function keydown(event: KeyboardEvent) {
     const mod = event.ctrlKey || event.metaKey;
-    if (!mod) return;
+    if (!mod || nativeMenu?.nativeShortcuts) return;
     const key = event.key.toLowerCase();
     const inText = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
     if (key === "o") void open();
     else if (key === "s") void save(event.shiftKey);
+    else if (key === "w") void close();
     else if (key === "z" && !inText) void (event.shiftKey ? redo() : undo());
     else if (key === "y" && !inText) void redo();
     else if (key === "f") document.getElementById("search")?.focus();
@@ -238,6 +292,7 @@
       }
     });
     window.__aafEvent = (event) => client.dispatch(event.method, event.params);
+    window.__aafMenu = menu;
     window.__aafOpenFile = (path) => {
       dragging = false;
       void open(path);
@@ -246,7 +301,7 @@
       const current = await client.docInfo();
       if (current.open) await reloadDocument(current);
       if (window.__aafSmoke) {
-        const result = await runSmokeTest(client, window.__aafSmoke.file, (file) => hostCommand("simulateDrop", { path: file }));
+        const result = await runSmokeTest(client, window.__aafSmoke.file, (file) => hostCommand("simulateDrop", { path: file }), (id) => hostCommand<boolean>("simulateMenu", { id }));
         await hostCommand("quit", result);
       }
     })();
@@ -262,21 +317,25 @@
 
 <div class="app">
   <header class="toolbar">
-    <button onclick={() => open()} title="Open (Ctrl+O)">Open…</button>
-    <button onclick={() => save()} disabled={!info.open} title="Save (Ctrl+S)">Save</button>
-    <button onclick={() => save(true)} disabled={!info.open} title="Save as (Ctrl+Shift+S)">Save As…</button>
-    <span class="sep"></span>
-    <button onclick={undo} disabled={!info.canUndo} title={info.undo ? `Undo ${info.undo} (Ctrl+Z)` : "Undo"}>Undo</button>
-    <button onclick={redo} disabled={!info.canRedo} title={info.redo ? `Redo ${info.redo} (Ctrl+Shift+Z)` : "Redo"}>Redo</button>
-    <span class="sep"></span>
+    {#if !nativeMenu}
+      <button onclick={() => open()} title="Open (Ctrl+O)">Open…</button>
+      <button onclick={() => save()} disabled={!info.open} title="Save (Ctrl+S)">Save</button>
+      <button onclick={() => save(true)} disabled={!info.open} title="Save as (Ctrl+Shift+S)">Save As…</button>
+      <span class="sep"></span>
+      <button onclick={undo} disabled={!info.canUndo} title={info.undo ? `Undo ${info.undo} (Ctrl+Z)` : "Undo"}>Undo</button>
+      <button onclick={redo} disabled={!info.canRedo} title={info.redo ? `Redo ${info.redo} (Ctrl+Shift+Z)` : "Redo"}>Redo</button>
+      <span class="sep"></span>
+    {/if}
     <select class="mobs" disabled={!info.open || mobs.length === 0} value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) openTimeline(Number(v)); (e.currentTarget as HTMLSelectElement).value = ""; }}>
       <option value="">Timelines…</option>
       {#each mobs as m (m.id)}
         <option value={String(m.id)}>{m.topLevel ? "★ " : ""}{m.name || "(unnamed)"} — {m.kind}</option>
       {/each}
     </select>
-    <span class="sep"></span>
-    <Menu label="Batch" items={batchProcesses} disabled={!info.open || busy} onpick={runBatch} />
+    {#if !nativeMenu}
+      <span class="sep"></span>
+      <Menu label="Batch" items={batchProcesses} disabled={!info.open || busy} onpick={runBatch} />
+    {/if}
     <form class="search" onsubmit={(e) => (e.preventDefault(), search())}>
       <input id="search" type="search" placeholder="Search names and IDs (Ctrl+F)" bind:value={query} disabled={!info.open} />
     </form>
@@ -290,13 +349,6 @@
       {#if busy}<span class="muted">working…</span>{/if}
     </span>
   </header>
-
-  {#if message}
-    <div class="message {message.kind}" role="alert">
-      <span>{message.text}</span>
-      <button class="icon" onclick={() => (message = null)}>✕</button>
-    </div>
-  {/if}
 
   {#if !client}
     <main class="empty">
@@ -351,6 +403,12 @@
         <BottomPanel {diagnostics} {history} onselect={(id) => select(id, true)} onvalidate={validate} ongoto={goto} />
       </footer>
     </main>
+  {/if}
+  {#if message}
+    <div class="message {message.kind}" role="alert">
+      <span>{message.text}</span>
+      <button class="icon" onclick={() => (message = null)}>✕</button>
+    </div>
   {/if}
 </div>
 
@@ -440,6 +498,7 @@
     padding: 2px 6px;
   }
   .app {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -473,10 +532,21 @@
     color: var(--muted);
   }
   .message {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    z-index: 20;
     display: flex;
     justify-content: space-between;
-    padding: 6px 10px;
+    align-items: flex-start;
+    gap: 12px;
+    max-height: 40%;
+    overflow: auto;
+    padding: 8px 10px;
+    border-radius: 6px;
     font-size: 12px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
   }
   .message span {
     white-space: pre-line;

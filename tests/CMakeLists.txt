@@ -21,6 +21,8 @@ add_executable(aaf_tests
     core/test_metamodel.cpp
     core/test_value.cpp
     core/test_writer.cpp
+    editor/test_menu_model.cpp
+    ${PROJECT_SOURCE_DIR}/apps/editor/menu_model.cpp
     edit/test_references.cpp
     edit/test_session.cpp
     preview/test_preview.cpp
@@ -32,7 +34,7 @@ add_executable(aaf_tests
     timeline/test_timeline.cpp
     support/fixtures.cpp
 )
-target_include_directories(aaf_tests PRIVATE support)
+target_include_directories(aaf_tests PRIVATE support ${PROJECT_SOURCE_DIR}/apps/editor)
 target_link_libraries(aaf_tests PRIVATE aaf::rpc aaf::preview aaf::timeline aaf::project_options Catch2::Catch2WithMain)
 target_compile_definitions(aaf_tests PRIVATE AAF_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 catch_discover_tests(aaf_tests)

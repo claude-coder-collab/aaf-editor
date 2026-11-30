@@ -1,7 +1,7 @@
 import type { RpcClient } from "./rpc";
 
 /// Exercises the host bridge end to end: open by a (simulated) drop, browse, edit, undo, validate. Returns a process exit code.
-export async function runSmokeTest(client: RpcClient, file: string, drop: (file: string) => Promise<unknown>): Promise<{ code: number; message: string }> {
+export async function runSmokeTest(client: RpcClient, file: string, drop: (file: string) => Promise<unknown>, chooseMenu: (id: string) => Promise<boolean | null>): Promise<{ code: number; message: string }> {
   try {
     await drop(file);
     const fileName = file.split(/[\\/]/).pop();
@@ -30,6 +30,9 @@ export async function runSmokeTest(client: RpcClient, file: string, drop: (file:
     const renamed = await client.object(mob.id);
     if (renamed.label !== "Smoke test") throw new Error("rename was not applied");
     await client.undo();
+    if (!(await chooseMenu("find"))) throw new Error("the native menu has no enabled Find item");
+    for (let i = 0; i < 20 && document.activeElement?.id !== "search"; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    if (document.activeElement?.id !== "search") throw new Error("choosing Find from the menu did not focus the search box");
     const diagnostics = await client.validate();
     const errors = diagnostics.filter((d) => d.severity === "error");
     if (errors.length > 0) throw new Error(`validation errors: ${errors[0]?.message}`);

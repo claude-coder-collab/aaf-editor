@@ -252,6 +252,8 @@ declare global {
     __aafSmoke?: { file: string };
     /// Called by the host with the path of a file dropped on the window.
     __aafOpenFile?: (path: string) => void;
+    /// Called by the host with the id of a chosen native menu item.
+    __aafMenu?: (id: string) => void;
     __aafTest?: boolean;
     __aafTimeline?: {
       tracks: () => { slot: number; label: string; kind: string; items: { object: number; kind: string; start: number; length: number; clip?: number; effects?: string[]; channels?: number; rendered?: string }[]; channels?: number }[];
@@ -324,6 +326,7 @@ export class RpcClient {
   open = (path: string) => this.call<DocInfo>("doc.open", { path });
   save = () => this.call<DocInfo>("doc.save");
   saveAs = (path: string) => this.call<DocInfo>("doc.saveAs", { path });
+  close = () => this.call<DocInfo>("doc.close");
   validate = () => this.call<Diagnostic[]>("doc.validate");
   children = (id: number, offset = 0, limit = 200) => this.call<{ total: number; items: TreeItem[] }>("tree.children", { id, offset, limit });
   path = (id: number) => this.call<number[]>("tree.path", { id });

@@ -88,6 +88,11 @@ void View::setTitle(const std::string& title)
     webview_set_title(handleOf(handle_), title.c_str());
 }
 
+auto View::window() const -> void*
+{
+    return webview_get_window(handleOf(handle_));
+}
+
 void View::setSize(int width, int height)
 {
     webview_set_size(handleOf(handle_), width, height, WEBVIEW_HINT_NONE);

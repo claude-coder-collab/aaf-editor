@@ -1,9 +1,9 @@
+#include "dialogs.hpp"
+#include "menu.hpp"
 #include "view.hpp"
 #include "worker.hpp"
 
 #include <aaf/rpc/server.hpp>
-
-#include <portable-file-dialogs.h>
 
 #include <atomic>
 #include <chrono>
@@ -26,15 +26,6 @@ namespace
 using aaf::rpc::Json;
 
 constexpr const char* kUsage = "usage: aafedit [file.aaf] [--debug] [--smoke-test file.aaf] [--version]\n";
-
-auto fileFilter(bool anyFile) -> std::vector<std::string>
-{
-    if (anyFile)
-    {
-        return { "All files", "*" };
-    }
-    return { "AAF files", "*.aaf *.AAF", "All files", "*" };
-}
 
 void printLine(std::FILE* stream, const std::string& text)
 {
@@ -80,21 +71,58 @@ auto parse(std::span<char*> argv) -> std::optional<Options>
     return options;
 }
 
-auto hostCommand(aafedit::View& view, const std::string& command, const Json& options, int& exitCode, bool smoke) -> Json
+auto parseMenus(const Json& json) -> std::vector<aafedit::Menu>
 {
+    std::vector<aafedit::Menu> menus;
+    for (const auto& m : json)
+    {
+        aafedit::Menu menu{ m.value("id", std::string{}), m.value("label", std::string{}), {} };
+        for (const auto& item : m.value("items", Json::array()))
+        {
+            menu.items.push_back({ item.value("id", std::string{}), item.value("label", std::string{}), item.value("shortcut", std::string{}), item.value("enabled", true) });
+        }
+        menus.push_back(std::move(menu));
+    }
+    return menus;
+}
+
+struct Host
+{
+    aafedit::View& view;
+    const aafedit::MenuHandler& menuHandler;
+    int& exitCode;
+    bool smoke = false;
+};
+
+auto hostCommand(Host& host, const std::string& command, const Json& options) -> Json
+{
+    auto& view = host.view;
     const bool data = options.value("data", false);
     if (command == "openDialog")
     {
-        const auto chosen = pfd::open_file(data ? "Choose a file" : "Open AAF file", "", fileFilter(data)).result();
-        return chosen.empty() ? Json(nullptr) : Json(chosen.front());
+        const auto chosen = aafedit::openFileDialog(data ? "Choose a file" : "Open AAF file", data);
+        return chosen ? Json(*chosen) : Json(nullptr);
     }
     if (command == "saveDialog")
     {
-        const auto suggested = options.value("suggested", std::string{});
-        const auto chosen = pfd::save_file(data ? "Save file" : "Save AAF file", suggested, fileFilter(data), pfd::opt::none).result();
-        return chosen.empty() ? Json(nullptr) : Json(chosen);
+        const auto chosen = aafedit::saveFileDialog(data ? "Save file" : "Save AAF file", options.value("suggested", std::string{}), data);
+        return chosen ? Json(*chosen) : Json(nullptr);
     }
-    if (command == "simulateDrop" && smoke)
+    if (command == "confirm")
+    {
+        return aafedit::confirmDialog(options.value("message", std::string{}), options.value("detail", std::string{}), options.value("ok", std::string("OK")));
+    }
+    if (command == "setMenu")
+    {
+        const bool native = aafedit::setMenuBar(view.window(), parseMenus(options.value("menus", Json::array())), &host.menuHandler);
+        aafedit::setCloseGuard(view.window(), options.value("guardClose", false), &host.menuHandler);
+        return { { "nativeShortcuts", native } };
+    }
+    if (command == "simulateMenu" && host.smoke)
+    {
+        return aafedit::activateMenuItem(options.value("id", std::string{}));
+    }
+    if (command == "simulateDrop" && host.smoke)
     {
         const auto path = std::filesystem::absolute(std::filesystem::path(options.value("path", std::string{}))).u8string();
         view.drop(std::string(path.begin(), path.end()));
@@ -107,10 +135,10 @@ auto hostCommand(aafedit::View& view, const std::string& command, const Json& op
     }
     if (command == "quit")
     {
-        exitCode = options.value("code", 0);
+        host.exitCode = options.value("code", 0);
         if (const auto message = options.value("message", std::string{}); !message.empty())
         {
-            printLine(exitCode == 0 ? stdout : stderr, message);
+            printLine(host.exitCode == 0 ? stdout : stderr, message);
         }
         view.terminate();
         return nullptr;
@@ -140,6 +168,10 @@ auto run(std::span<char*> argv) -> int
     aaf::rpc::Server server;
     int exitCode = 0;
     std::atomic<bool> smokeFinished = false;
+    const aafedit::MenuHandler menuHandler = [&view](const std::string& id) -> void {
+        view.eval("window.__aafMenu && window.__aafMenu(" + Json(id).dump() + ")");
+    };
+    Host host{ view, menuHandler, exitCode, !options->smokeFile.empty() };
 
     server.setEventSink([&view, &closing](const std::string& method, const Json& params) -> void {
         const auto js = "window.__aafEvent && window.__aafEvent(" + Json{ { "method", method }, { "params", params } }.dump() + ")";
@@ -190,7 +222,7 @@ auto run(std::span<char*> argv) -> int
                     smokeFinished = true;
                     closing = true;
                 }
-                result = hostCommand(view, command, commandOptions, exitCode, !options->smokeFile.empty());
+                result = hostCommand(host, command, commandOptions);
             } catch (const std::exception& e)
             {
                 result = { { "error", e.what() } };
