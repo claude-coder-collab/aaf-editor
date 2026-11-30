@@ -18,6 +18,7 @@
 - Messages appear at the bottom of the window and no longer push the content down.
 - Dropping a file on the window brings it to the front with keyboard focus.
 - The Timelines dropdown is gone: select a mob (in the tree or by search) and click Timeline. The search box is wider.
+- The main composition's timeline tab is always open and can't be closed.
 
 ## 0.5.0
 

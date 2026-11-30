@@ -3,6 +3,7 @@
 
   import { batchProcesses } from "./lib/batch";
   import { buildMenus } from "./lib/menus";
+  import { keepTabs, mainComposition } from "./lib/timelineTabs";
   import BottomPanel from "./lib/components/BottomPanel.svelte";
   import Menu from "./lib/components/Menu.svelte";
   import PropertyPanel from "./lib/components/PropertyPanel.svelte";
@@ -30,6 +31,8 @@
   let mobs = $state<MobSummary[]>([]);
   let timelines = $state<number[]>([]);
   let activeTimeline = $state<number | null>(null);
+  /// The main composition's tab is always open (see `mainComposition`).
+  const mainTimeline = $derived(mainComposition(mobs));
   /// Set once the host shows a native menu bar; then the in-window toolbar buttons are not needed.
   let nativeMenu = $state<{ nativeShortcuts: boolean } | null>(null);
 
@@ -114,10 +117,8 @@
     treeVersion++;
     history = await client.history();
     mobs = await client.mobs();
-    timelines = [];
-    activeTimeline = null;
-    const first = mobs.find((m) => m.kind === "composition" && m.topLevel) ?? mobs.find((m) => m.kind === "composition");
-    if (first) openTimeline(first.id);
+    timelines = keepTabs([], mobs, mainComposition(mobs));
+    activeTimeline = timelines[0] ?? null;
     if (next.header !== null && next.header !== undefined) await select(next.header, true);
     await hostCommand("setTitle", { title: `${next.name ?? "AAF Editor"} — AAF Editor` });
   }
@@ -139,6 +140,7 @@
   }
 
   function closeTimeline(mob: number) {
+    if (mob === mainTimeline) return;
     timelines = timelines.filter((t) => t !== mob);
     if (activeTimeline === mob) activeTimeline = timelines.at(-1) ?? null;
   }
@@ -149,7 +151,8 @@
     if (!client) return;
     if (mobsChanged) {
       mobs = await client.mobs();
-      timelines = timelines.filter((t) => mobs.some((m) => m.id === t));
+      timelines = keepTabs(timelines, mobs, mainComposition(mobs));
+      if (activeTimeline === null || !timelines.includes(activeTimeline)) activeTimeline = timelines[0] ?? null;
     }
     if (tree) {
       await tree.refresh(changes.objects);
@@ -375,7 +378,9 @@
               {#each timelines as t (t)}
                 <span class="tab" class:active={t === activeTimeline}>
                   <button class="link" onclick={() => (activeTimeline = t)}>{mobName(t)}</button>
-                  <button class="icon" title="Close" onclick={() => closeTimeline(t)}>✕</button>
+                  {#if t !== mainTimeline}
+                    <button class="icon" title="Close" onclick={() => closeTimeline(t)}>✕</button>
+                  {/if}
                 </span>
               {/each}
             </nav>

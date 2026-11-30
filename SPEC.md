@@ -782,7 +782,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
   - Optional properties can be removed, and missing ones added. Missing required properties are flagged.
   - Edits commit on Enter or blur; Escape reverts.
 - **Timeline** (`TimelineView`, drawn on `<canvas>`, M6):
-  - **Opening**: the Timeline button on a selected mob (found in the tree or by search), and the first top-level composition opens with the file. Open timelines are tabs above the property panel. The panel is split roughly 50/50, and both views stay in sync.
+  - **Opening**: the Timeline button on a selected mob (found in the tree or by search). The **main composition** (`lib/timelineTabs.ts`, unit-tested: the first top-level composition, else the first composition) always has the first tab, with no close button; it opens with the file and comes back if an edit changes which mob is main. Other tabs close with ✕, and tabs of deleted mobs close. Open timelines are tabs above the property panel. The panel is split roughly 50/50, and both views stay in sync.
   - **Layout** (`timelineLayout.ts`):
     - rows ordered picture, sound, events, then the rest;
     - labels V1…, A1…, M1… for markers, TC/EC/DM/D for code and data tracks (ordinal numbers);
@@ -1033,6 +1033,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
 | 2026-11-30 | Deleting rendered fades restores the unfaded audio from the handles, with silence for what they cannot cover (as for sample-accurate edits), and only touches Pro Tools' rendered fades: real transitions are kept, because Media Composer supports them |
 | 2026-11-30 | The menu bar is native (it was an in-window toolbar): the page sends a menu model and the host builds an NSMenu, Win32 menu or GtkMenuBar from it, so the menus stay defined in one place. macOS file dialogs are native in-process panels instead of portable-file-dialogs' `osascript`, which did not receive key equivalents. Quitting, closing and the window's close button ask about unsaved changes |
 | 2026-11-30 | The toolbar's Timelines dropdown is removed: it only opened a mob's timeline, which the Timeline button on a selected mob already does, and search finds mobs quickly. The search box takes its width |
+| 2026-11-30 | The main composition's timeline tab is always open, so the edit the file is about is always one click away |
 | 2026-11-30 | Messages float at the bottom of the window instead of pushing the content down from the top |
 | 2026-11-30 | A keyframed effect whose control points all hold one value no longer locks a clip's length: Pro Tools wraps every clip of a linked-media export in such clip gain |
 | 2026-11-27 | Removing sample-accurate edits removes every one: frames that cannot become a cut (rendered regions, short handles, keyframed clip gain) become silence, at the owner's request, even though regions can hold short clips that exist nowhere else. The unused "Sample accurate edit" mobs, and what only they reference, are deleted with them |
