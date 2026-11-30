@@ -96,7 +96,7 @@ void append(GtkWidget* menu, const MenuItem& source)
         g_signal_connect(item, "activate", G_CALLBACK(activated), nullptr);
         gtk_widget_set_sensitive(item, source.enabled ? TRUE : FALSE);
         guint key = 0;
-        GdkModifierType modifiers{};
+        GdkModifierType modifiers = GDK_SHIFT_MASK;
         if (const auto shortcut = parseShortcut(source.shortcut); shortcut && accelerator(*shortcut, key, modifiers))
         {
             gtk_widget_add_accelerator(item, "activate", state().accelerators, key, modifiers, GTK_ACCEL_VISIBLE);
@@ -109,7 +109,7 @@ auto findItem(GtkWidget* shell, const std::string& id) -> GtkWidget*
 {
     GtkWidget* found = nullptr;
     GList* children = gtk_container_get_children(GTK_CONTAINER(shell));
-    for (GList* l = children; l != nullptr && found == nullptr; l = l->next)
+    for (const GList* l = children; l != nullptr && found == nullptr; l = l->next)
     {
         auto* child = static_cast<GtkWidget*>(l->data);
         const auto* childId = static_cast<const char*>(g_object_get_data(G_OBJECT(child), "aaf-id"));
