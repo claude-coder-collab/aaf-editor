@@ -84,7 +84,7 @@ Clang 22, MSVC 19.51 (Visual Studio 2026) and the current Xcode's AppleClang. On
 (`libwebkit2gtk-4.1-dev`).
 
 ```
-cmake --preset gcc                  # or clang / msvc
+cmake --preset gcc                  # or clang / msvc / macos-universal
 cmake --build --preset gcc-release
 ctest --preset gcc-release
 ```
