@@ -25,6 +25,11 @@
             "cacheVariables": { "CMAKE_CXX_COMPILER": "cl" }
         },
         {
+            "name": "macos-universal",
+            "inherits": "clang",
+            "cacheVariables": { "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64", "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3" }
+        },
+        {
             "name": "clang-asan",
             "inherits": "clang",
             "cacheVariables": { "AAF_ENABLE_SANITIZERS": "ON" }
@@ -45,6 +50,7 @@
         { "name": "gcc-release", "configurePreset": "gcc", "configuration": "Release" },
         { "name": "clang-debug", "configurePreset": "clang", "configuration": "Debug" },
         { "name": "clang-release", "configurePreset": "clang", "configuration": "Release" },
+        { "name": "macos-universal-release", "configurePreset": "macos-universal", "configuration": "Release" },
         { "name": "msvc-debug", "configurePreset": "msvc", "configuration": "Debug" },
         { "name": "msvc-release", "configurePreset": "msvc", "configuration": "Release" },
         { "name": "clang-asan", "configurePreset": "clang-asan", "configuration": "Debug" },

@@ -23,7 +23,7 @@ jobs:
             preset: gcc
             platform: linux-x86_64
           - os: macos-latest
-            preset: clang
+            preset: macos-universal
             platform: macos-universal
           - os: windows-latest
             preset: msvc
@@ -61,7 +61,6 @@ jobs:
           extra=()
           case "${{ runner.os }}" in
             Linux) extra=(-DCMAKE_CXX_COMPILER=g++-14) ;;
-            macOS) extra=(-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3) ;;
             Windows) extra=(-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DWEBVIEW_USE_STATIC_MSVC_RUNTIME=ON) ;;
           esac
           cmake --preset ${{ matrix.preset }} -DAAF_VERSION=${{ steps.version.outputs.version }} -DAAF_WARNINGS_AS_ERRORS=ON "${extra[@]}"
@@ -75,7 +74,7 @@ jobs:
           sample=tests/fixtures/aafsdk/test/com/MemoryLeakTest/RealWorldSample1.aaf
           case "${{ runner.os }}" in
             Linux) xvfb-run -a build/gcc/apps/editor/Release/aafedit --smoke-test "$sample" ;;
-            macOS) build/clang/apps/editor/Release/aafedit.app/Contents/MacOS/aafedit --smoke-test "$sample" ;;
+            macOS) build/macos-universal/apps/editor/Release/aafedit.app/Contents/MacOS/aafedit --smoke-test "$sample" ;;
             Windows) build/msvc/apps/editor/Release/aafedit.exe --smoke-test "$sample" ;;
           esac
       - name: Package
