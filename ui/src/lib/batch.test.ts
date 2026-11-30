@@ -29,14 +29,14 @@ describe("fadeConversionSummary", () => {
   });
 
   it("counts conversions and deleted mobs", () => {
-    expect(fadeConversionSummary({ ...report, converted: 3, mobsDeleted: 27 })).toBe("Converted 3 of 3 rendered fades to crossfades; deleted 27 unused mobs.");
+    expect(fadeConversionSummary({ ...report, converted: 3, mobsDeleted: 27 })).toBe("Converted 3 of 3 rendered fades to audio dissolves; deleted 27 unused mobs.");
   });
 
   it("lists shortened, cut and kept fades, with at most five notes", () => {
     const notes = Array.from({ length: 7 }, (_, n) => `A1 at ${n}.000 s: crossfade shortened from 4 frames to 2 frames (too little media handle)`);
     const text = fadeConversionSummary({ ...report, converted: 1, shortened: 5, cuts: 1, kept: 1, notes });
     const lines = text.split("\n");
-    expect(lines[0]).toBe("Converted 6 of 8 rendered fades to crossfades (5 shortened, 1 cut instead, 1 left rendered).");
+    expect(lines[0]).toBe("Converted 6 of 8 rendered fades to audio dissolves (5 shortened, 1 cut instead, 1 left rendered).");
     expect(lines.slice(1, 6)).toEqual(notes.slice(0, 5));
     expect(lines[6]).toBe("…and 2 more.");
   });

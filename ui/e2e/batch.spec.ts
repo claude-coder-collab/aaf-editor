@@ -15,7 +15,7 @@ test("removes sample-accurate edits from the Batch menu and undoes it", async ({
   await expect.poll(rendered).toBe(17);
 });
 
-test("converts rendered fades to crossfades from the Batch menu", async ({ editor }) => {
+test("converts rendered fades to audio dissolves from the Batch menu", async ({ editor }) => {
   const { page } = editor;
   await editor.open(editor.copy("protools/multichannel_frame_aligned.aaf"));
   const count = (kind: "fades" | "transitions") =>
@@ -28,8 +28,8 @@ test("converts rendered fades to crossfades from the Batch menu", async ({ edito
     );
   await expect.poll(() => count("fades")).toBe(3);
   await page.getByRole("button", { name: "Batch" }).click();
-  await page.getByRole("menuitem", { name: "Convert rendered fades to crossfades" }).click();
-  await expect(page.locator(".message.info")).toContainText("Converted 3 of 3 rendered fades to crossfades; deleted 27 unused mobs.");
+  await page.getByRole("menuitem", { name: "Convert rendered fades to audio dissolves" }).click();
+  await expect(page.locator(".message.info")).toContainText("Converted 3 of 3 rendered fades to audio dissolves; deleted 27 unused mobs.");
   await expect.poll(() => count("fades")).toBe(0);
   await expect.poll(() => count("transitions")).toBe(3);
 });

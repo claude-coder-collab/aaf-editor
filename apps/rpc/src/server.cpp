@@ -1491,7 +1491,7 @@ auto Server::call(const std::string& method, const Json& params) -> Result<Json>
         }
         else if (*op == "convertRenderedFades")
         {
-            description = "Convert rendered fades to crossfades";
+            description = "Convert rendered fades to audio dissolves";
             command = [&](edit::Transaction& tx) -> Result<void> {
                 auto report = timeline::ops::convertRenderedFades(tx);
                 if (!report)

@@ -30,7 +30,7 @@ export function fadeConversionSummary(r: FadeConversionReport): string {
     r.cuts > 0 ? `${plural(r.cuts, "cut")} instead` : "",
     r.kept > 0 ? `${r.kept.toLocaleString()} left rendered` : "",
   ].filter(Boolean);
-  const head = `Converted ${done.toLocaleString()} of ${plural(total, "rendered fade")} to crossfades${parts.length ? ` (${parts.join(", ")})` : ""}${mobs ? `; deleted ${mobs}` : ""}.`;
+  const head = `Converted ${done.toLocaleString()} of ${plural(total, "rendered fade")} to audio dissolves${parts.length ? ` (${parts.join(", ")})` : ""}${mobs ? `; deleted ${mobs}` : ""}.`;
   return withNotes(head, r.notes);
 }
 
@@ -58,7 +58,7 @@ export const batchProcesses: BatchProcess[] = [
   },
   {
     id: "convertRenderedFades",
-    label: "Convert rendered fades to crossfades",
+    label: "Convert rendered fades to audio dissolves",
     description:
       "Replaces Pro Tools’ rendered fades and crossfades with real crossfades (Media Composer audio dissolves) that Pro Tools imports as fades, using the clips’ media handles. A fade is shortened where the handles are too short, a crossfade with no room becomes a cut, and a fade that cannot be covered stays rendered. Then deletes the fade clips nothing uses any more.",
     run: async (client) => fadeConversionSummary(await client.convertRenderedFades()),
