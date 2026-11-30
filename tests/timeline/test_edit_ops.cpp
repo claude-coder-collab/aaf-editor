@@ -728,7 +728,11 @@ TEST_CASE("Clips inside keyframed or speed-changing effects are not split or tri
                 continue;
             }
             const auto& points = std::get<StrongRefVectorProperty>(doc.object(i).find(doc.model().findProperty("VaryingValue", "PointList")->pid)->payload).objects;
-            const auto values = points | std::views::transform([&](ObjectId p) { return doc.value(p, "ControlPoint", "Value"); }) | std::ranges::to<std::vector>();
+            std::vector<std::optional<Value>> values;
+            for (const auto p : points)
+            {
+                values.push_back(doc.value(p, "ControlPoint", "Value"));
+            }
             if (std::ranges::adjacent_find(values, std::ranges::not_equal_to{}) != values.end())
             {
                 keyframed = i;
