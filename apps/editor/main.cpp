@@ -232,6 +232,7 @@ auto run(std::span<char*> argv) -> int
     );
 
     view.onFileDrop([&view](const std::string& path) -> void {
+        aafedit::focusWindow(view.window());
         try
         {
             view.eval("window.__aafOpenFile && window.__aafOpenFile(" + Json(path).dump() + ")");

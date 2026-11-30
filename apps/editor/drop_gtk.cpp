@@ -72,4 +72,9 @@ void installDropHandler(void* browser, const FileDropHandler* handler)
 
 #pragma GCC diagnostic pop
 
+void focusWindow(void* window)
+{
+    gtk_window_present(static_cast<GtkWindow*>(window));
+}
+
 }

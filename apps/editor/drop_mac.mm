@@ -55,4 +55,17 @@ void installDropHandler(void* browser, const FileDropHandler* handler)
     objc_setAssociatedObject(webView, &kHandlerKey, [NSValue valueWithPointer:handler], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+void focusWindow(void* window)
+{
+    if (@available(macOS 14.0, *))
+    {
+        [NSApp activate];
+    }
+    else
+    {
+        [NSApp activateIgnoringOtherApps:YES];
+    }
+    [(__bridge NSWindow*)window makeKeyAndOrderFront:nil];
+}
+
 } // namespace aafedit

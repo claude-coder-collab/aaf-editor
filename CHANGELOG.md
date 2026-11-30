@@ -16,6 +16,7 @@
 - Closing the file, quitting or closing the window asks before discarding unsaved changes. On macOS this prompt was previously skipped when opening another file.
 - macOS file dialogs are now native, so keyboard shortcuts such as ⌘A work in them.
 - Messages appear at the bottom of the window and no longer push the content down.
+- Dropping a file on the window brings it to the front with keyboard focus.
 
 ## 0.5.0
 

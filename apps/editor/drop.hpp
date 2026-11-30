@@ -20,4 +20,8 @@ using FileDropHandler = std::function<void(const std::string& path)>;
 /// `handler` must outlive the webview.
 void installDropHandler(void* browser, const FileDropHandler* handler);
 
+/// Brings `window` (an NSWindow*, GtkWindow* or HWND) and the application to the front with keyboard focus, as after
+/// a file is dropped on it from another application.
+void focusWindow(void* window);
+
 }
