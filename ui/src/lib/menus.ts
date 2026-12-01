@@ -22,6 +22,8 @@ export interface MenuState {
   canRedo: boolean;
   undo?: string | null;
   redo?: string | null;
+  /// A text field has focus: Undo and Redo then edit its text, so they stay enabled.
+  editingText?: boolean;
 }
 
 const separator: MenuItem = { id: "", label: "", enabled: true };
@@ -47,8 +49,8 @@ export function buildMenus(state: MenuState, batch: BatchProcess[]): MenuModel[]
       id: "edit",
       label: "Edit",
       items: [
-        { id: "undo", label: state.canUndo && state.undo ? `Undo ${state.undo}` : "Undo", shortcut: "CmdOrCtrl+Z", enabled: idle },
-        { id: "redo", label: state.canRedo && state.redo ? `Redo ${state.redo}` : "Redo", shortcut: "CmdOrCtrl+Shift+Z", enabled: idle },
+        { id: "undo", label: state.canUndo && state.undo ? `Undo ${state.undo}` : "Undo", shortcut: "CmdOrCtrl+Z", enabled: idle && (state.canUndo || (state.editingText ?? false)) },
+        { id: "redo", label: state.canRedo && state.redo ? `Redo ${state.redo}` : "Redo", shortcut: "CmdOrCtrl+Shift+Z", enabled: idle && (state.canRedo || (state.editingText ?? false)) },
         separator,
         { id: "find", label: "Find…", shortcut: "CmdOrCtrl+F", enabled: state.open },
       ],

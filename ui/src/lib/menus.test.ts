@@ -25,6 +25,18 @@ describe("buildMenus", () => {
     expect(enabled({ ...closed, open: true, busy: true }, "open")).toBe(false);
   });
 
+  it("disables Undo and Redo when there is nothing to undo or redo", () => {
+    const enabled = (state: Parameters<typeof buildMenus>[0], id: string) => buildMenus(state, batchProcesses)[1]?.items.find((i) => i.id === id)?.enabled;
+    expect(enabled({ ...closed, open: true }, "undo")).toBe(false);
+    expect(enabled({ ...closed, open: true }, "redo")).toBe(false);
+    expect(enabled({ ...closed, open: true, canUndo: true }, "undo")).toBe(true);
+    expect(enabled({ ...closed, open: true, canUndo: true }, "redo")).toBe(false);
+    expect(enabled({ ...closed, open: true, canRedo: true }, "redo")).toBe(true);
+    expect(enabled({ ...closed, open: true, canUndo: true, busy: true }, "undo")).toBe(false);
+    expect(enabled({ ...closed, open: true, editingText: true }, "undo")).toBe(true);
+    expect(enabled({ ...closed, open: true, editingText: true }, "redo")).toBe(true);
+  });
+
   it("names the undo and redo steps", () => {
     const edit = buildMenus({ open: true, busy: false, canUndo: true, canRedo: true, undo: "Lift", redo: "Trim" }, batchProcesses)[1]!;
     expect(edit.items[0]?.label).toBe("Undo Lift");

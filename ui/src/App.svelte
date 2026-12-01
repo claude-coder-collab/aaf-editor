@@ -36,9 +36,10 @@
   const mainTimeline = $derived(mainComposition(mobs));
   /// Set once the host shows a native menu bar; then the in-window toolbar buttons are not needed.
   let nativeMenu = $state<{ nativeShortcuts: boolean } | null>(null);
+  let editingText = $state(false);
 
   $effect(() => {
-    const menus = buildMenus({ open: info.open, busy, canUndo: info.canUndo ?? false, canRedo: info.canRedo ?? false, undo: info.undo, redo: info.redo }, batchProcesses);
+    const menus = buildMenus({ open: info.open, busy, canUndo: info.canUndo ?? false, canRedo: info.canRedo ?? false, undo: info.undo, redo: info.redo, editingText }, batchProcesses);
     void hostCommand<{ nativeShortcuts: boolean }>("setMenu", { menus, guardClose: info.open && (info.dirty ?? false) }).then((result) => (nativeMenu = result));
   });
 
@@ -67,6 +68,7 @@
   }
 
   const inTextField = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+  const trackFocus = () => queueMicrotask(() => (editingText = inTextField()));
 
   function menu(id: string) {
     if (id.startsWith("batch:")) void runBatch(id.slice("batch:".length));
@@ -307,7 +309,7 @@
   });
 </script>
 
-<svelte:window onkeydown={keydown} ondragenter={dragOver} ondragover={dragOver} ondrop={dropped} />
+<svelte:window onfocusin={trackFocus} onfocusout={trackFocus} onkeydown={keydown} ondragenter={dragOver} ondragover={dragOver} ondrop={dropped} />
 
 {#if dragging}
   <div class="drop-hint" aria-hidden="true"><span>Drop an AAF file to open it</span></div>
