@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -2356,12 +2357,8 @@ auto addMarker(edit::Transaction& tx, ObjectId mob, std::int64_t position, const
     return marker;
 }
 
-auto relink(edit::Transaction& tx, const std::string& find, const std::string& replace) -> Result<std::size_t>
+auto rewriteLocators(edit::Transaction& tx, const std::function<std::optional<std::string>(const std::string& url)>& rewrite) -> Result<std::size_t>
 {
-    if (find.empty())
-    {
-        return fail(Errc::invalid_argument, "the text to find is empty");
-    }
     const Access a(tx.document());
     auto pid = pidOf(a, "NetworkLocator", "URLString");
     if (!pid)
@@ -2376,14 +2373,10 @@ auto relink(edit::Transaction& tx, const std::string& find, const std::string& r
             continue;
         }
         const auto original = a.string(i, "NetworkLocator", "URLString");
-        auto url = original;
-        for (auto pos = url.find(find); pos != std::string::npos; pos = url.find(find, pos + replace.size()))
+        const auto url = rewrite(original);
+        if (url && *url != original)
         {
-            url.replace(pos, find.size(), replace);
-        }
-        if (url != original)
-        {
-            if (auto r = edit::setProperty(tx, i, *pid, Value(url)); !r)
+            if (auto r = edit::setProperty(tx, i, *pid, Value(*url)); !r)
             {
                 return propagate(r);
             }
@@ -2391,6 +2384,22 @@ auto relink(edit::Transaction& tx, const std::string& find, const std::string& r
         }
     }
     return changed;
+}
+
+auto relink(edit::Transaction& tx, const std::string& find, const std::string& replace) -> Result<std::size_t>
+{
+    if (find.empty())
+    {
+        return fail(Errc::invalid_argument, "the text to find is empty");
+    }
+    return rewriteLocators(tx, [&](const std::string& original) -> std::optional<std::string> {
+        auto url = original;
+        for (auto pos = url.find(find); pos != std::string::npos; pos = url.find(find, pos + replace.size()))
+        {
+            url.replace(pos, find.size(), replace);
+        }
+        return url;
+    });
 }
 
 auto convertRenderedFades(edit::Transaction& tx) -> Result<FadeConversionReport>

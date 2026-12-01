@@ -4,11 +4,24 @@
 
 ### New
 
-- **Batch menu** in the toolbar, for processes that change the whole file in one undoable step.
+- **Native menu bar** with File, Edit and Batch menus, replacing the toolbar buttons. Undo and Redo are greyed out when there is nothing to undo or redo. Standard shortcuts: ⌘Q/Alt+F4/Ctrl+Q quit, ⌘W/Ctrl+W close the file, and on macOS the usual app, Edit (Cut, Copy, Paste, Select All) and Window menus.
+- **Batch menu**, for processes that change the whole file in one undoable step.
 - **Remove sample-accurate edits** (Batch menu) removes every "Sample accurate edit" clip that Pro Tools writes when an edit isn't frame-aligned. A frame next to a clip becomes a cut, using that clip's media handle, so timing is unchanged. Frames that can't become a cut are replaced with silence: runs of these frames with no clip beside them (which can contain very short clips), and frames beside a clip with too little media or keyframed clip gain. The "Sample accurate edit" master clips, their sources and any embedded media are then deleted, which halves the size of the Pro Tools test exports. A summary says how many frames were cut, silenced and deleted.
 - **Convert rendered fades to audio dissolves** (Batch menu) replaces the fades and crossfades Pro Tools renders into "Fade" clips with real crossfades, written as Media Composer audio dissolves, which Pro Tools imports as fades. The clips are extended into their media handles so timing is unchanged. Where a handle is too short a fade is shortened to fit, a crossfade with no room becomes a cut, and a fade that can't be covered stays rendered; the summary lists each of these with its track and time. Unused fade clips and their media are then deleted. The original fade shape can't be recovered, so Pro Tools uses its default.
 - **Delete rendered fades** (Batch menu) deletes the fades, crossfades and fade-only rendered audio that Pro Tools renders when exporting, leaving the unfaded audio. Clips are extended over each fade from their media handles (half each for a crossfade). What the handles can't cover becomes silence, and the summary lists where. Real crossfades (transitions) are kept.
 - Clips whose clip gain has keyframes that never change level (as in Pro Tools linked-media exports) can now be split, trimmed and extended. Pro Tools' numbered fade clips ("Fade 1", "Fade 2"…) are recognised as rendered fades.
+
+### Fixes
+
+- Closing the file, quitting or closing the window asks before discarding unsaved changes. On macOS this prompt was previously skipped when opening another file.
+- macOS file dialogs are now native, so keyboard shortcuts such as ⌘A work in them.
+- Messages appear at the bottom of the window and no longer push the content down.
+- A thin animated bar under the toolbar shows while a batch process or other long operation runs.
+- Dropping a file on the window brings it to the front with keyboard focus.
+- The Timelines dropdown is gone: select a mob (in the tree or by search) and click Timeline. The search box is wider.
+- The main composition's timeline tab is always open and can't be closed.
+- **Relink…** now asks for a folder and points every media link at the file of the same name in it (or a subfolder), keeping the path form Pro Tools needs. The summary lists files it couldn't find. The old find-and-replace is **Edit Paths…**.
+- On macOS, the marker comment, Remove Track, Edit Paths and the property panel's reference questions use native dialogs; before, the Mac app silently cancelled them.
 
 ## 0.5.0
 

@@ -44,3 +44,16 @@ test("deletes rendered fades from the Batch menu", async ({ editor }) => {
   await expect(page.locator(".message.info")).toContainText("Deleted 3 rendered fades (3 cuts); deleted 27 unused mobs.");
   await expect.poll(fades).toBe(0);
 });
+
+test("shows a progress bar while a batch process runs", async ({ editor }) => {
+  const { page, host } = editor;
+  await editor.open(editor.copy("protools/multichannel_wav.aaf"));
+  host.delay = { match: "removeSampleAccurateEdits", ms: 1500 };
+  await page.getByRole("button", { name: "Batch" }).click();
+  await page.getByRole("menuitem", { name: "Remove sample-accurate edits" }).click();
+  const bar = page.getByRole("progressbar", { name: "Working" });
+  await expect(bar).toBeVisible();
+  await expect.poll(() => bar.evaluate((e) => Number(getComputedStyle(e).opacity))).toBe(1);
+  await expect(bar).toHaveCount(0, { timeout: 10000 });
+  await expect(page.locator(".message.info")).toContainText("Removed 17 sample-accurate edits");
+});

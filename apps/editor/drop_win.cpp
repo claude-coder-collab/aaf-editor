@@ -105,4 +105,24 @@ void installDropHandler(void* browser, const FileDropHandler* handler)
     webview->Release();
 }
 
+void focusWindow(void* window)
+{
+    auto* hwnd = static_cast<HWND>(window);
+    if (IsIconic(hwnd) != 0)
+    {
+        ShowWindow(hwnd, SW_RESTORE);
+    }
+    // Windows only lets the foreground application give the foreground away; the drop came from it (usually
+    // Explorer), so share its input state for the call.
+    const DWORD foreground = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
+    const DWORD self = GetCurrentThreadId();
+    const bool attached = foreground != 0 && foreground != self && AttachThreadInput(foreground, self, TRUE) != 0;
+    SetForegroundWindow(hwnd);
+    SetActiveWindow(hwnd);
+    if (attached)
+    {
+        AttachThreadInput(foreground, self, FALSE);
+    }
+}
+
 }

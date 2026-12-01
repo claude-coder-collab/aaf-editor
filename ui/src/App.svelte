@@ -2,6 +2,9 @@
   import { onMount } from "svelte";
 
   import { batchProcesses } from "./lib/batch";
+  import { ask } from "./lib/dialogs";
+  import { buildMenus } from "./lib/menus";
+  import { keepTabs, mainComposition } from "./lib/timelineTabs";
   import BottomPanel from "./lib/components/BottomPanel.svelte";
   import Menu from "./lib/components/Menu.svelte";
   import PropertyPanel from "./lib/components/PropertyPanel.svelte";
@@ -29,6 +32,55 @@
   let mobs = $state<MobSummary[]>([]);
   let timelines = $state<number[]>([]);
   let activeTimeline = $state<number | null>(null);
+  /// The main composition's tab is always open (see `mainComposition`).
+  const mainTimeline = $derived(mainComposition(mobs));
+  /// Set once the host shows a native menu bar; then the in-window toolbar buttons are not needed.
+  let nativeMenu = $state<{ nativeShortcuts: boolean } | null>(null);
+  let editingText = $state(false);
+
+  $effect(() => {
+    const menus = buildMenus({ open: info.open, busy, canUndo: info.canUndo ?? false, canRedo: info.canRedo ?? false, undo: info.undo, redo: info.redo, editingText }, batchProcesses);
+    void hostCommand<{ nativeShortcuts: boolean }>("setMenu", { menus, guardClose: info.open && (info.dirty ?? false) }).then((result) => (nativeMenu = result));
+  });
+
+  /// True if the user lets unsaved changes go (or there are none).
+  async function discardChanges(action: string): Promise<boolean> {
+    if (!info.open || !info.dirty) return true;
+    return ask(`Discard unsaved changes to ${info.name}?`, `${action} will lose the changes that have not been saved.`, "Discard");
+  }
+
+  async function close() {
+    if (!client) return;
+    if (!info.open) {
+      await quit();
+      return;
+    }
+    if (!(await discardChanges("Closing the file"))) return;
+    await guard(async () => {
+      await reloadDocument(await client.close());
+      await hostCommand("setTitle", { title: "AAF Editor" });
+    });
+  }
+
+  async function quit() {
+    if (!(await discardChanges("Quitting"))) return;
+    await hostCommand("quit", { code: 0 });
+  }
+
+  const inTextField = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+  const trackFocus = () => queueMicrotask(() => (editingText = inTextField()));
+
+  function menu(id: string) {
+    if (id.startsWith("batch:")) void runBatch(id.slice("batch:".length));
+    else if (id === "open") void open();
+    else if (id === "save") void save();
+    else if (id === "saveAs") void save(true);
+    else if (id === "close") void close();
+    else if (id === "quit") void quit();
+    else if (id === "undo") inTextField() ? document.execCommand("undo") : void undo();
+    else if (id === "redo") inTextField() ? document.execCommand("redo") : void redo();
+    else if (id === "find") document.getElementById("search")?.focus();
+  }
 
   function notify(text: string, kind: "error" | "info" = "error") {
     message = { text, kind };
@@ -62,10 +114,8 @@
     treeVersion++;
     history = await client.history();
     mobs = await client.mobs();
-    timelines = [];
-    activeTimeline = null;
-    const first = mobs.find((m) => m.kind === "composition" && m.topLevel) ?? mobs.find((m) => m.kind === "composition");
-    if (first) openTimeline(first.id);
+    timelines = keepTabs([], mobs, mainComposition(mobs));
+    activeTimeline = timelines[0] ?? null;
     if (next.header !== null && next.header !== undefined) await select(next.header, true);
     await hostCommand("setTitle", { title: `${next.name ?? "AAF Editor"} — AAF Editor` });
   }
@@ -87,6 +137,7 @@
   }
 
   function closeTimeline(mob: number) {
+    if (mob === mainTimeline) return;
     timelines = timelines.filter((t) => t !== mob);
     if (activeTimeline === mob) activeTimeline = timelines.at(-1) ?? null;
   }
@@ -97,7 +148,8 @@
     if (!client) return;
     if (mobsChanged) {
       mobs = await client.mobs();
-      timelines = timelines.filter((t) => mobs.some((m) => m.id === t));
+      timelines = keepTabs(timelines, mobs, mainComposition(mobs));
+      if (activeTimeline === null || !timelines.includes(activeTimeline)) activeTimeline = timelines[0] ?? null;
     }
     if (tree) {
       await tree.refresh(changes.objects);
@@ -119,7 +171,7 @@
     if (!client) return;
     const target = path ?? (await hostCommand<string | null>("openDialog"));
     if (!target) return;
-    if (info.open && info.dirty && !confirm(`${info.name} has unsaved changes. Discard them and open ${fileName(target)}?`)) return;
+    if (!(await discardChanges(`Opening ${fileName(target)}`))) return;
     await guard(async () => reloadDocument(await client.open(target)));
   }
 
@@ -210,13 +262,15 @@
     });
   }
 
+  /// Shortcuts the page handles itself: all of them in a browser and on Windows, none where the native menus do.
   function keydown(event: KeyboardEvent) {
     const mod = event.ctrlKey || event.metaKey;
-    if (!mod) return;
+    if (!mod || nativeMenu?.nativeShortcuts) return;
     const key = event.key.toLowerCase();
     const inText = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
     if (key === "o") void open();
     else if (key === "s") void save(event.shiftKey);
+    else if (key === "w") void close();
     else if (key === "z" && !inText) void (event.shiftKey ? redo() : undo());
     else if (key === "y" && !inText) void redo();
     else if (key === "f") document.getElementById("search")?.focus();
@@ -238,6 +292,7 @@
       }
     });
     window.__aafEvent = (event) => client.dispatch(event.method, event.params);
+    window.__aafMenu = menu;
     window.__aafOpenFile = (path) => {
       dragging = false;
       void open(path);
@@ -246,7 +301,7 @@
       const current = await client.docInfo();
       if (current.open) await reloadDocument(current);
       if (window.__aafSmoke) {
-        const result = await runSmokeTest(client, window.__aafSmoke.file, (file) => hostCommand("simulateDrop", { path: file }));
+        const result = await runSmokeTest(client, window.__aafSmoke.file, (file) => hostCommand("simulateDrop", { path: file }), (id) => hostCommand<boolean>("simulateMenu", { id }));
         await hostCommand("quit", result);
       }
     })();
@@ -254,31 +309,26 @@
   });
 </script>
 
-<svelte:window onkeydown={keydown} ondragenter={dragOver} ondragover={dragOver} ondrop={dropped} />
+<svelte:window onfocusin={trackFocus} onfocusout={trackFocus} onkeydown={keydown} ondragenter={dragOver} ondragover={dragOver} ondrop={dropped} />
 
 {#if dragging}
   <div class="drop-hint" aria-hidden="true"><span>Drop an AAF file to open it</span></div>
 {/if}
 
-<div class="app">
+<div class="app" class:busy aria-busy={busy}>
   <header class="toolbar">
-    <button onclick={() => open()} title="Open (Ctrl+O)">Open…</button>
-    <button onclick={() => save()} disabled={!info.open} title="Save (Ctrl+S)">Save</button>
-    <button onclick={() => save(true)} disabled={!info.open} title="Save as (Ctrl+Shift+S)">Save As…</button>
-    <span class="sep"></span>
-    <button onclick={undo} disabled={!info.canUndo} title={info.undo ? `Undo ${info.undo} (Ctrl+Z)` : "Undo"}>Undo</button>
-    <button onclick={redo} disabled={!info.canRedo} title={info.redo ? `Redo ${info.redo} (Ctrl+Shift+Z)` : "Redo"}>Redo</button>
-    <span class="sep"></span>
-    <select class="mobs" disabled={!info.open || mobs.length === 0} value="" onchange={(e) => { const v = (e.currentTarget as HTMLSelectElement).value; if (v) openTimeline(Number(v)); (e.currentTarget as HTMLSelectElement).value = ""; }}>
-      <option value="">Timelines…</option>
-      {#each mobs as m (m.id)}
-        <option value={String(m.id)}>{m.topLevel ? "★ " : ""}{m.name || "(unnamed)"} — {m.kind}</option>
-      {/each}
-    </select>
-    <span class="sep"></span>
-    <Menu label="Batch" items={batchProcesses} disabled={!info.open || busy} onpick={runBatch} />
+    {#if !nativeMenu}
+      <button onclick={() => open()} title="Open (Ctrl+O)">Open…</button>
+      <button onclick={() => save()} disabled={!info.open} title="Save (Ctrl+S)">Save</button>
+      <button onclick={() => save(true)} disabled={!info.open} title="Save as (Ctrl+Shift+S)">Save As…</button>
+      <span class="sep"></span>
+      <button onclick={undo} disabled={!info.canUndo} title={info.undo ? `Undo ${info.undo} (Ctrl+Z)` : "Undo"}>Undo</button>
+      <button onclick={redo} disabled={!info.canRedo} title={info.redo ? `Redo ${info.redo} (Ctrl+Shift+Z)` : "Redo"}>Redo</button>
+      <span class="sep"></span>
+      <Menu label="Batch" items={batchProcesses} disabled={!info.open || busy} onpick={runBatch} />
+    {/if}
     <form class="search" onsubmit={(e) => (e.preventDefault(), search())}>
-      <input id="search" type="search" placeholder="Search names and IDs (Ctrl+F)" bind:value={query} disabled={!info.open} />
+      <input id="search" type="search" placeholder="Search names and IDs" bind:value={query} disabled={!info.open} />
     </form>
     <span class="file">
       {#if info.open}
@@ -287,16 +337,10 @@
       {:else}
         <span class="muted">No file open</span>
       {/if}
-      {#if busy}<span class="muted">working…</span>{/if}
+      {#if busy}<span class="muted working">working…</span>{/if}
     </span>
+    {#if busy}<div class="progress" role="progressbar" aria-label="Working"></div>{/if}
   </header>
-
-  {#if message}
-    <div class="message {message.kind}" role="alert">
-      <span>{message.text}</span>
-      <button class="icon" onclick={() => (message = null)}>✕</button>
-    </div>
-  {/if}
 
   {#if !client}
     <main class="empty">
@@ -332,11 +376,13 @@
               {#each timelines as t (t)}
                 <span class="tab" class:active={t === activeTimeline}>
                   <button class="link" onclick={() => (activeTimeline = t)}>{mobName(t)}</button>
-                  <button class="icon" title="Close" onclick={() => closeTimeline(t)}>✕</button>
+                  {#if t !== mainTimeline}
+                    <button class="icon" title="Close" onclick={() => closeTimeline(t)}>✕</button>
+                  {/if}
                 </span>
               {/each}
             </nav>
-            <TimelineView {client} mob={activeTimeline} {selected} {mobs} onselect={(id) => select(id, true)} onerror={(m) => notify(m, m.startsWith("Relinked") ? "info" : "error")} onwarning={(m) => notify(m, "info")} />
+            <TimelineView {client} mob={activeTimeline} {selected} {mobs} onselect={(id) => select(id, true)} onerror={(m) => notify(m)} onwarning={(m) => notify(m, "info")} />
           </div>
         {/if}
         <div class="properties">
@@ -351,6 +397,12 @@
         <BottomPanel {diagnostics} {history} onselect={(id) => select(id, true)} onvalidate={validate} ongoto={goto} />
       </footer>
     </main>
+  {/if}
+  {#if message}
+    <div class="message {message.kind}" role="alert">
+      <span>{message.text}</span>
+      <button class="icon" onclick={() => (message = null)}>✕</button>
+    </div>
   {/if}
 </div>
 
@@ -440,11 +492,16 @@
     padding: 2px 6px;
   }
   .app {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
   }
+  .app.busy {
+    cursor: progress;
+  }
   .toolbar {
+    position: relative;
     display: flex;
     gap: 6px;
     align-items: center;
@@ -458,8 +515,14 @@
     height: 20px;
     background: var(--border);
   }
+  .search {
+    flex: 1;
+    min-width: 160px;
+    max-width: 720px;
+  }
   .search input {
-    width: 260px;
+    width: 100%;
+    box-sizing: border-box;
   }
   .file {
     margin-left: auto;
@@ -472,11 +535,75 @@
   .muted {
     color: var(--muted);
   }
+  /* An indeterminate bar along the toolbar's bottom edge while a request runs; it fades in after a moment so quick
+     requests do not flicker. */
+  .progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    z-index: 30;
+    height: 2px;
+    overflow: hidden;
+    opacity: 0;
+    animation: appear 0.2s ease-out 0.3s forwards;
+    pointer-events: none;
+  }
+  .progress::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 30%;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: sweep 1.4s ease-in-out infinite;
+    will-change: transform;
+  }
+  .working {
+    opacity: 0;
+    animation: appear 0.2s ease-out 0.3s forwards;
+  }
+  @keyframes appear {
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(333%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress::before {
+      width: 100%;
+      animation: pulse 2s ease-in-out infinite;
+    }
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.3;
+    }
+  }
   .message {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    z-index: 20;
     display: flex;
     justify-content: space-between;
-    padding: 6px 10px;
+    align-items: flex-start;
+    gap: 12px;
+    max-height: 40%;
+    overflow: auto;
+    padding: 8px 10px;
+    border-radius: 6px;
     font-size: 12px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
   }
   .message span {
     white-space: pre-line;

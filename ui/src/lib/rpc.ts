@@ -1,3 +1,7 @@
+import type { RelinkReport } from "./relink";
+
+export type { RelinkReport } from "./relink";
+
 import { expandTimeline, type WireTimeline } from "./timelineWire";
 
 export type TaggedValue =
@@ -252,6 +256,8 @@ declare global {
     __aafSmoke?: { file: string };
     /// Called by the host with the path of a file dropped on the window.
     __aafOpenFile?: (path: string) => void;
+    /// Called by the host with the id of a chosen native menu item.
+    __aafMenu?: (id: string) => void;
     __aafTest?: boolean;
     __aafTimeline?: {
       tracks: () => { slot: number; label: string; kind: string; items: { object: number; kind: string; start: number; length: number; clip?: number; effects?: string[]; channels?: number; rendered?: string }[]; channels?: number }[];
@@ -324,6 +330,7 @@ export class RpcClient {
   open = (path: string) => this.call<DocInfo>("doc.open", { path });
   save = () => this.call<DocInfo>("doc.save");
   saveAs = (path: string) => this.call<DocInfo>("doc.saveAs", { path });
+  close = () => this.call<DocInfo>("doc.close");
   validate = () => this.call<Diagnostic[]>("doc.validate");
   children = (id: number, offset = 0, limit = 200) => this.call<{ total: number; items: TreeItem[] }>("tree.children", { id, offset, limit });
   path = (id: number) => this.call<number[]>("tree.path", { id });
@@ -345,7 +352,7 @@ export class RpcClient {
   history = () => this.call<{ items: string[]; position: number }>("edit.history");
   search = (text: string, cls = "", limit = 200) => this.call<SearchHit[]>("search.query", { text, class: cls, limit });
   mobs = () => this.call<MobSummary[]>("timeline.mobs");
-  timelineOp = (params: Record<string, unknown>) => this.call<{ changes: ChangeSet; id?: number; count?: number; warnings?: string[] }>("timeline.op", params);
+  timelineOp = (params: Record<string, unknown>) => this.call<{ changes: ChangeSet; id?: number; count?: number; warnings?: string[] } & Partial<RelinkReport>>("timeline.op", params);
   removeSampleAccurateEdits = () => this.call<SampleAccurateEditReport>("timeline.op", { op: "removeSampleAccurateEdits" });
   convertRenderedFades = () => this.call<FadeConversionReport>("timeline.op", { op: "convertRenderedFades" });
   removeRenderedFades = () => this.call<FadeRemovalReport>("timeline.op", { op: "removeRenderedFades" });

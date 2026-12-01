@@ -1,16 +1,20 @@
 #include <aaf/core/labels.hpp>
 #include <aaf/edit/defaults.hpp>
 #include <aaf/edit/operations.hpp>
+#include <aaf/rpc/file_url.hpp>
 #include <aaf/rpc/json_writer.hpp>
+#include <aaf/rpc/media_relink.hpp>
 #include <aaf/rpc/server.hpp>
 #include <aaf/timeline/edit.hpp>
 #include <aaf/timeline/timeline.hpp>
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <format>
 #include <limits>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace aaf::rpc
@@ -1470,6 +1474,62 @@ auto Server::call(const std::string& method, const Json& params) -> Result<Json>
                     return std::unexpected(count.error());
                 }
                 extra["count"] = *count;
+                return {};
+            };
+        }
+        else if (*op == "relinkToFolder")
+        {
+            auto folder = param<std::string>(params, "folder");
+            if (!folder)
+            {
+                return invalid("relinkToFolder needs a folder");
+            }
+            const std::filesystem::path root(std::u8string(folder->begin(), folder->end()));
+            std::error_code ec;
+            if (!std::filesystem::is_directory(root, ec))
+            {
+                return invalid(std::format("{} is not a folder", *folder));
+            }
+            std::optional<Volume> volume;
+            if (const auto v = params.find("volume"); v != params.end() && v->is_object())
+            {
+                const auto name = v->value("name", std::string{});
+                const auto volumeRoot = v->value("root", std::string{});
+                if (!name.empty() && !volumeRoot.empty())
+                {
+                    volume = Volume{ name, std::filesystem::path(std::u8string(volumeRoot.begin(), volumeRoot.end())) };
+                }
+            }
+            auto media = std::make_shared<MediaFolder>(root);
+            description = "Relink media";
+            command = [&, media, volume](edit::Transaction& tx) -> Result<void> {
+                std::set<std::string> missing;
+                std::size_t files = 0;
+                auto count = timeline::ops::rewriteLocators(tx, [&](const std::string& url) -> std::optional<std::string> {
+                    const auto original = fileUrlToPath(url);
+                    if (!original)
+                    {
+                        return std::nullopt;
+                    }
+                    ++files;
+                    const auto found = media->find(*original);
+                    if (!found)
+                    {
+                        const auto name = original->filename().u8string();
+                        missing.emplace(name.begin(), name.end());
+                        return std::nullopt;
+                    }
+                    return relinkedUrl(url, *found, volume);
+                });
+                if (!count)
+                {
+                    return std::unexpected(count.error());
+                }
+                extra["count"] = *count;
+                extra["locators"] = files;
+                extra["missing"] = missing;
+                extra["searched"] = media->fileCount();
+                extra["truncated"] = media->truncated();
                 return {};
             };
         }

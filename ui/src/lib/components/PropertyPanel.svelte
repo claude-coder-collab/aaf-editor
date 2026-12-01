@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { AvailableProperty, ObjectInfo, PropertyInfo, RpcClient, SearchHit, TaggedValue } from "../rpc";
+  import { ask } from "../dialogs";
   import { defaultValue, formatValue } from "../values";
   import ValueEditor from "./ValueEditor.svelte";
 
@@ -33,9 +34,9 @@
     }
   }
 
-  function setValue(p: PropertyInfo, value: TaggedValue) {
+  async function setValue(p: PropertyInfo, value: TaggedValue) {
     const n = p.referrers ?? 0;
-    const update = n > 0 && confirm(`${n} reference${n === 1 ? "" : "s"} identify this object by its ${p.name}. Update them to the new value?\n\nCancel leaves them pointing at the old value.`);
+    const update = n > 0 && (await ask(`${n} reference${n === 1 ? "" : "s"} identify this object by its ${p.name}. Update them to the new value?`, "Cancel leaves them pointing at the old value.", "Update"));
     return attempt(() => client.setProperty(object.id, p.pid, value, update));
   }
   const removeProperty = (p: PropertyInfo) => attempt(() => client.removeProperty(object.id, p.pid));
@@ -103,7 +104,7 @@
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const referenced = message.includes("reference(s) point to");
-      if (referenced && confirm(`${message}\n\nDelete anyway? References to it will be left dangling.`)) {
+      if (referenced && (await ask(message, "Delete anyway? References to it will be left dangling.", "Delete"))) {
         await attempt(() => client.remove(object.id, true));
       } else if (!referenced) {
         onerror(message);

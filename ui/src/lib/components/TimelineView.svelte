@@ -2,6 +2,9 @@
   import { untrack } from "svelte";
 
   import type { ChangeSet, MobSummary, RpcClient, SourceChain, Timeline, TimelineItem } from "../rpc";
+  import { ask, askText } from "../dialogs";
+  import { hostCommand } from "../rpc";
+  import { relinkSummary } from "../relink";
   import { dragZone, snap } from "../snap";
   import { formatTimecode, nominalFps } from "../timecode";
   import { badgeText, channelFormat, hitTest, renderedLabel, holds, layout, rateValue, RULER_HEIGHT, RunMerger, selectionTarget, tickStep, visibleRange, type Layout, type Row } from "../timelineLayout";
@@ -549,7 +552,7 @@
   const rippleDelete = () => selectedItem && op({ op: "rippleDelete", item: selectedItem.object });
 
   async function addMarker() {
-    const comment = prompt("Marker comment", "");
+    const comment = await askText("Marker comment");
     if (comment !== null && view) await op({ op: "addMarker", mob, position: Math.round(playhead), comment });
   }
 
@@ -559,7 +562,7 @@
   }
 
   async function removeTrack() {
-    if (selectedRow && confirm(`Remove track ${selectedRow.label}?`)) {
+    if (selectedRow && (await ask(`Remove track ${selectedRow.label}?`, "", "Remove"))) {
       await op({ op: "removeTrack", slot: selectedRow.track.slot });
       selectedSlot = null;
     }
@@ -588,13 +591,23 @@
     });
   }
 
+  /// Points media links at files of the same name in a chosen folder (and its subfolders).
   async function relink() {
-    const find = prompt("Relink media: text to find in locator URLs", "");
+    const folder = await hostCommand<string | null>("chooseFolder", { title: "Choose the folder that holds the media" });
+    if (!folder) return;
+    const volume = await hostCommand<{ name: string; root: string } | null>("volumeOf", { path: folder });
+    const result = await op({ op: "relinkToFolder", folder, ...(volume ? { volume } : {}) });
+    if (result) onwarning(relinkSummary({ count: result.count ?? 0, locators: result.locators ?? 0, missing: result.missing ?? [], searched: result.searched ?? 0, truncated: result.truncated ?? false }, folder));
+  }
+
+  /// Replaces text in every media link.
+  async function editPaths() {
+    const find = await askText("Edit media paths: text to find in every media link");
     if (!find) return;
-    const replace = prompt(`Replace "${find}" with`, "");
+    const replace = await askText(`Replace "${find}" with`);
     if (replace === null) return;
     const result = await op({ op: "relink", find, replace });
-    if (result) onerror(`Relinked ${result.count ?? 0} locator(s)`);
+    if (result) onwarning(`Changed ${(result.count ?? 0).toLocaleString()} media link(s).`);
   }
 
   function keydown(event: KeyboardEvent) {
@@ -664,7 +677,8 @@
     <button class="small" onclick={() => addTrack("picture")}>+V</button>
     <button class="small" onclick={() => addTrack("sound")}>+A</button>
     <button class="small" onclick={removeTrack} disabled={!selectedRow}>−Track</button>
-    <button class="small" onclick={relink}>Relink…</button>
+    <button class="small" onclick={relink} title="Point media links at files of the same name in a folder">Relink…</button>
+    <button class="small" onclick={editPaths} title="Find and replace text in every media link">Edit Paths…</button>
     {#if chain}
       <span class="chain" title={chain.essence?.locators.join("\n") ?? ""}>
         {chain.links.map((l) => `${l.name || l.kind} (${l.kind})`).join(" → ")}

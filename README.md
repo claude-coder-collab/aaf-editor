@@ -41,12 +41,13 @@ Builds are not code-signed. The release notes explain how to open them on macOS 
   - Drag clips to move them, and drag edges to trim (hold Alt to ripple).
   - Keys: S splits, Delete lifts, Shift+Delete ripple-deletes, M adds a marker.
   - Clicking a clip shows its source chain; clips with missing sources are red.
-- **Batch menu (toolbar):** processes that change the whole file in one undoable step.
+- **Batch menu:** processes that change the whole file in one undoable step.
   - **Remove sample-accurate edits** removes every one-frame "Sample accurate edit" clip that Pro Tools writes when exporting for Media Composer. A frame next to a clip becomes a cut, using that clip's media handle. Frames that can't become a cut are replaced with silence. That covers runs of these frames with no clip beside them, which can hide very short clips, and frames beside a clip with too little media or keyframed clip gain. The master clips and media that nothing uses any more are deleted too.
   - **Convert rendered fades to audio dissolves** replaces the fades and crossfades Pro Tools renders when exporting with Media Composer audio dissolves, which Pro Tools imports as real fades, using the clips' media handles. Fades are shortened where handles are too short; a crossfade with no room becomes a cut, and one that can't be covered stays as rendered audio. The summary lists each fade that wasn't fully converted. Fade shapes come in as Pro Tools' default.
   - **Delete rendered fades** removes those rendered fades instead, leaving the unfaded audio from the clips' media handles. What the handles can't cover becomes silence and is listed in the summary. Real crossfades are kept.
 - **Diagnostics and History (bottom):** Validate checks the whole file, and clicking a history entry undoes or redoes to that point.
-- **File shortcuts:** Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Shift+Z.
+- **Menu bar:** File, Edit and Batch menus in the system menu bar (macOS) or the window (Windows, Linux).
+- **Shortcuts:** Ctrl/⌘ + O open, S save, Shift+S save as, W close, Z undo, Shift+Z redo, F find. Quit with ⌘Q (macOS), Alt+F4 (Windows) or Ctrl+Q (Linux). Closing or quitting asks first if there are unsaved changes.
 
 ## Quick Look on macOS
 
@@ -73,6 +74,7 @@ aaftool timeline file.aaf              # print the first composition's tracks an
 aaftool roundtrip in.aaf out.aaf       # load and save again (lossless)
 aaftool extract file.aaf --list        # list embedded media; extract with: extract file.aaf 0 out.bin
 aaftool rpc in.aaf --call timeline.op '{"op":"relink","find":"/old/","replace":"/new/"}' --save out.aaf
+aaftool rpc in.aaf --call timeline.op '{"op":"relinkToFolder","folder":"/Volumes/Media/Audio Files"}' --save out.aaf
 ```
 
 See [docs/aaftool.md](docs/aaftool.md) for every command.

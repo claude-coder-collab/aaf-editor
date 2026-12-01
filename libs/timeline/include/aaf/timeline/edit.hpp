@@ -3,6 +3,8 @@
 #include <aaf/edit/transaction.hpp>
 #include <aaf/timeline/timeline.hpp>
 
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,6 +65,10 @@ enum class Edge : std::uint8_t {
 /// Adds a DescriptiveMarker at `position` (in edit units of the mob's first timeline track), creating the marker track if
 /// needed. `DescribedSlots` names the first picture track, as Avid does; other tools (OTIO) require it.
 [[nodiscard]] auto addMarker(edit::Transaction& tx, ObjectId mob, std::int64_t position, const std::string& comment) -> Result<ObjectId>;
+
+/// Calls `rewrite` with every attached NetworkLocator's URL and stores what it returns, if anything; returns the number
+/// of URLs that changed.
+[[nodiscard]] auto rewriteLocators(edit::Transaction& tx, const std::function<std::optional<std::string>(const std::string& url)>& rewrite) -> Result<std::size_t>;
 
 /// Replaces `find` with `replace` in every NetworkLocator URL; returns the number of URLs that changed.
 [[nodiscard]] auto relink(edit::Transaction& tx, const std::string& find, const std::string& replace) -> Result<std::size_t>;
