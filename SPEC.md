@@ -940,6 +940,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
   - UI end-to-end tests (§10) run against the Release `aaftool` and the embedded page: Chromium and WebKit on the Linux Clang job, Edge on Windows and WebKit on macOS. On failure, the Playwright HTML report is uploaded (kept for 7 days).
 - The sanitizer, TSan and fuzz jobs build without the editor (`AAF_BUILD_EDITOR=OFF`).
   - LLVM 22 comes from apt.llvm.org (`.github/actions/setup-llvm`).
+- **`sanitizers.yml`** (PRs that change `libs/`, `apps/`, `tests/`, the CMake files or the workflow): the unit tests under ASan/UBSan (`clang-asan` preset, Clang 22, without the editor or the external fixtures), so memory errors are caught before merging rather than after.
 - **`full.yml`** (push to main, manual, or PRs that change it; no schedule, so unchanged code is not re-tested):
   - ASan/UBSan tests with the external fixtures (cached by manifest hash), and the pyaaf2 cross-checks (object, round-trip and essence);
   - TSan tests (including concurrent stream reads through one `FileSource`);
@@ -1007,6 +1008,7 @@ Status: **tree and inspector (M5), read-only timeline (M6)**; timeline editing i
 | 2026-09-27 | Undo/redo uses object snapshots (before and after journals) instead of per-command inverse operations |
 | 2026-09-27 | Changing a set element's key rewrites all weak references to it within the same command |
 | 2026-09-27 | Windows and macOS builds run on every PR; sanitizers, external fixtures and fuzzing stay nightly |
+| 2026-12-01 | ASan/UBSan unit tests also run on PRs that change C++ (`sanitizers.yml`): a dangling `std::filesystem::path` iterator passed Clang, clang-tidy and macOS tests and was only caught by chance on Linux. No static check covers it (the standard library does not annotate `path` for clang's lifetime analysis), so it was worth one more Linux job, limited to PRs that touch C++ |
 | 2026-09-28 | `full.yml` has no nightly schedule: it runs on every push to main (and manually), so a schedule only re-tested unchanged code |
 | 2026-09-28 | Fuzzing moved to `fuzz.yml`: 2 minutes per target, only when parser code (`libs/cfb`, `libs/core`, `tests/fuzz`) changes on main; longer runs are manual |
 | 2026-09-27 | Edited stream data is a shared `ByteSource`, so large essence can be replaced from a file without loading it |

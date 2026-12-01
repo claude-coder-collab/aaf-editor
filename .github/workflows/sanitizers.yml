@@ -1,0 +1,33 @@
+name: Sanitizers
+
+on:
+  pull_request:
+    paths:
+      - "libs/**"
+      - "apps/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - "CMakePresets.json"
+      - "cmake/**"
+      - ".github/workflows/sanitizers.yml"
+
+concurrency:
+  group: sanitizers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  asan-ubsan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-llvm
+      - name: Install Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+      - name: Build (ASan/UBSan)
+        run: |
+          cmake --preset clang-asan -DCMAKE_CXX_COMPILER=clang++-22 -DAAF_BUILD_EDITOR=OFF
+          cmake --build build/clang-asan --config Debug
+      - name: Test (ASan/UBSan)
+        run: ctest --test-dir build/clang-asan -C Debug --output-on-failure
