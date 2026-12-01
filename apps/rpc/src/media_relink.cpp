@@ -82,13 +82,13 @@ auto isVolumeForm(const std::filesystem::path& path) -> bool
     (void) path;
     return false;
 #else
-    const auto first = path.relative_path().begin();
-    if (!path.is_absolute() || first == path.relative_path().end())
+    const auto relative = path.relative_path();
+    if (!path.is_absolute() || relative.empty())
     {
         return false;
     }
     std::error_code ec;
-    return !std::filesystem::is_directory(std::filesystem::path("/") / *first, ec);
+    return !std::filesystem::is_directory(std::filesystem::path("/") / *relative.begin(), ec);
 #endif
 }
 
