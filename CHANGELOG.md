@@ -16,6 +16,7 @@
 - Closing the file, quitting or closing the window asks before discarding unsaved changes. On macOS this prompt was previously skipped when opening another file.
 - macOS file dialogs are now native, so keyboard shortcuts such as ⌘A work in them.
 - Messages appear at the bottom of the window and no longer push the content down.
+- A thin animated bar under the toolbar shows while a batch process or other long operation runs.
 - Dropping a file on the window brings it to the front with keyboard focus.
 - The Timelines dropdown is gone: select a mob (in the tree or by search) and click Timeline. The search box is wider.
 - The main composition's timeline tab is always open and can't be closed.

@@ -66,6 +66,8 @@ export interface Host {
   openPath: string | null;
   savePath: string | null;
   folderPath: string | null;
+  /// Requests whose text contains `match` are answered `ms` later, to show what the page does while it waits.
+  delay?: { match: string; ms: number };
   titles: string[];
 }
 
@@ -84,6 +86,7 @@ export const test = base.extend<{ editor: Editor }>({
     const host: Host = { openPath: null, savePath: null, folderPath: null, titles: [] };
     await page.addInitScript(() => (window.__aafTest = true));
     await page.exposeFunction("aafRpc", async (request: string) => {
+      if (host.delay && request.includes(host.delay.match)) await new Promise((resolve) => setTimeout(resolve, host.delay!.ms));
       const started = performance.now();
       const { response, events } = await core.request(request);
       if (process.env.E2E_LOG) console.log(`${(JSON.parse(request) as { method: string }).method.padEnd(22)} core ${(performance.now() - started).toFixed(0).padStart(6)} ms ${JSON.stringify(response).length.toLocaleString().padStart(12)} bytes`);

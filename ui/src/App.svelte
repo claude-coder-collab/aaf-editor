@@ -313,7 +313,7 @@
   <div class="drop-hint" aria-hidden="true"><span>Drop an AAF file to open it</span></div>
 {/if}
 
-<div class="app">
+<div class="app" class:busy aria-busy={busy}>
   <header class="toolbar">
     {#if !nativeMenu}
       <button onclick={() => open()} title="Open (Ctrl+O)">Open…</button>
@@ -335,8 +335,9 @@
       {:else}
         <span class="muted">No file open</span>
       {/if}
-      {#if busy}<span class="muted">working…</span>{/if}
+      {#if busy}<span class="muted working">working…</span>{/if}
     </span>
+    {#if busy}<div class="progress" role="progressbar" aria-label="Working"></div>{/if}
   </header>
 
   {#if !client}
@@ -494,7 +495,11 @@
     flex-direction: column;
     height: 100%;
   }
+  .app.busy {
+    cursor: progress;
+  }
   .toolbar {
+    position: relative;
     display: flex;
     gap: 6px;
     align-items: center;
@@ -527,6 +532,59 @@
   }
   .muted {
     color: var(--muted);
+  }
+  /* An indeterminate bar along the toolbar's bottom edge while a request runs; it fades in after a moment so quick
+     requests do not flicker. */
+  .progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    z-index: 30;
+    height: 2px;
+    overflow: hidden;
+    opacity: 0;
+    animation: appear 0.2s ease-out 0.3s forwards;
+    pointer-events: none;
+  }
+  .progress::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 30%;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: sweep 1.4s ease-in-out infinite;
+    will-change: transform;
+  }
+  .working {
+    opacity: 0;
+    animation: appear 0.2s ease-out 0.3s forwards;
+  }
+  @keyframes appear {
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(333%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress::before {
+      width: 100%;
+      animation: pulse 2s ease-in-out infinite;
+    }
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.3;
+    }
   }
   .message {
     position: absolute;
