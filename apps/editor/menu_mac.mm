@@ -54,6 +54,10 @@ auto itemFor(const aafedit::MenuItem& source) -> NSMenuItem*
     item.target = target();
     item.representedObject = ns(source.id);
     item.tag = source.enabled ? 1 : 0;
+    if (source.checked)
+    {
+        item.state = *source.checked ? NSControlStateValueOn : NSControlStateValueOff;
+    }
     if (const auto shortcut = aafedit::parseShortcut(source.shortcut))
     {
         NSEventModifierFlags flags = 0;
@@ -68,7 +72,7 @@ auto itemFor(const aafedit::MenuItem& source) -> NSMenuItem*
 
 auto quitItem() -> aafedit::MenuItem
 {
-    return {"quit", "Quit AAF Editor", "CmdOrCtrl+Q", true};
+    return {"quit", "Quit AAF Editor", "CmdOrCtrl+Q", true, std::nullopt};
 }
 
 auto applicationMenu() -> NSMenu*

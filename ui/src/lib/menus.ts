@@ -1,4 +1,5 @@
 import type { BatchProcess } from "./batch";
+import { areaIds, areaLabels, areaShown, panelIds, panelLabels, panelShown, visiblePanels, type Layout } from "./layout";
 
 export interface MenuItem {
   /// Sent back by the host when chosen; empty for a separator.
@@ -6,6 +7,8 @@ export interface MenuItem {
   label: string;
   shortcut?: string;
   enabled: boolean;
+  /// Present for an item shown with a check mark when true.
+  checked?: boolean;
 }
 
 export interface MenuModel {
@@ -26,10 +29,12 @@ export interface MenuState {
   editingText?: boolean;
 }
 
+const areaShortcuts = { left: "CmdOrCtrl+B", right: "CmdOrCtrl+Alt+B", bottom: "CmdOrCtrl+J" } as const;
+
 const separator: MenuItem = { id: "", label: "", enabled: true };
 
 /// The application's menus, which the host shows as the native menu bar.
-export function buildMenus(state: MenuState, batch: BatchProcess[]): MenuModel[] {
+export function buildMenus(state: MenuState, batch: BatchProcess[], layout: Layout): MenuModel[] {
   const idle = !state.busy;
   const doc = state.open && idle;
   return [
@@ -56,9 +61,37 @@ export function buildMenus(state: MenuState, batch: BatchProcess[]): MenuModel[]
       ],
     },
     {
+      id: "view",
+      label: "View",
+      items: [
+        ...panelIds.map((p) => ({ id: `panel:${p}`, label: panelLabels[p], enabled: state.open, checked: state.open && panelShown(layout, p) })),
+        separator,
+        ...areaIds.map((a) => ({ id: `area:${a}`, label: areaLabels[a], shortcut: areaShortcuts[a], enabled: state.open && visiblePanels(layout, a).length > 0, checked: state.open && areaShown(layout, a) })),
+        separator,
+        { id: "resetLayout", label: "Reset Layout", enabled: true },
+      ],
+    },
+    {
       id: "batch",
       label: "Batch",
       items: batch.map((p) => ({ id: `batch:${p.id}`, label: p.label, enabled: doc })),
     },
   ];
+}
+
+/// True if `event` is the key press `shortcut` names ("CmdOrCtrl+Shift+S" style); Command and Ctrl both count as the
+/// primary modifier.
+export function matchesShortcut(event: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">, shortcut: string): boolean {
+  const parts = shortcut.split("+");
+  const key = parts.pop()?.toLowerCase();
+  if (!key) return false;
+  const primary = parts.includes("CmdOrCtrl");
+  if (primary !== (event.ctrlKey || event.metaKey) || parts.includes("Shift") !== event.shiftKey || parts.includes("Alt") !== event.altKey) return false;
+  const pressed = /^Key[A-Z]$|^Digit[0-9]$/.test(event.code) ? event.code.slice(-1).toLowerCase() : event.key.toLowerCase();
+  return pressed === key;
+}
+
+/// The enabled item whose shortcut `event` is.
+export function itemForShortcut(menus: MenuModel[], event: Parameters<typeof matchesShortcut>[0]): MenuItem | undefined {
+  return menus.flatMap((m) => m.items).find((i) => i.enabled && i.shortcut !== undefined && matchesShortcut(event, i.shortcut));
 }

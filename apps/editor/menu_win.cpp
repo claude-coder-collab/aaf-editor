@@ -103,7 +103,8 @@ void append(HMENU menu, const MenuItem& item)
     const auto id = kFirstId + static_cast<UINT>(s.ids.size());
     s.ids.push_back(item.id);
     s.enabled.push_back(item.enabled);
-    AppendMenuW(menu, MF_STRING | (item.enabled ? MF_ENABLED : MF_GRAYED), id, wide(label).c_str());
+    const UINT flags = MF_STRING | (item.enabled ? MF_ENABLED : MF_GRAYED) | (item.checked.value_or(false) ? MF_CHECKED : MF_UNCHECKED);
+    AppendMenuW(menu, flags, id, wide(label).c_str());
 }
 
 }
@@ -127,7 +128,7 @@ auto setMenuBar(void* window, const std::vector<Menu>& menus, const MenuHandler*
         if (source.id == "file")
         {
             append(menu, {});
-            append(menu, { "quit", "Exit", "Alt+F4", true });
+            append(menu, { "quit", "Exit", "Alt+F4", true, std::nullopt });
         }
         AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(menu), wide("&" + escapeAmpersands(source.label)).c_str());
     }

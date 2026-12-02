@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Dockable panels**, as in Visual Studio Code: Objects, Search Results, Properties, Diagnostics and History are tabs in the left sidebar, right sidebar and bottom panel around the timeline. Drag tabs between areas or to reorder them, drag the edges to resize, and hide panels with their ✕. The layout is remembered between sessions.
+- **View menu** with a checked item per panel, Left Sidebar (⌘B/Ctrl+B), Right Sidebar (⌥⌘B/Ctrl+Alt+B), Bottom Panel (⌘J/Ctrl+J) and Reset Layout.
+- Search results have their own panel, and tabs show counts for search matches, diagnostics and history steps.
+
 ## 0.6.0
 
 ### New

@@ -17,6 +17,8 @@ struct MenuItem
     /// "CmdOrCtrl+Shift+S" style: modifiers `CmdOrCtrl`, `Shift`, `Alt`, then one key.
     std::string shortcut;
     bool enabled = true;
+    /// Set for an item that shows a check mark when true.
+    std::optional<bool> checked;
 };
 
 struct Menu

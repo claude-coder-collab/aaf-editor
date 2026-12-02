@@ -91,7 +91,15 @@ void append(GtkWidget* menu, const MenuItem& source)
     }
     else
     {
-        item = gtk_menu_item_new_with_label(source.label.c_str());
+        if (source.checked)
+        {
+            item = gtk_check_menu_item_new_with_label(source.label.c_str());
+            gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), *source.checked ? TRUE : FALSE);
+        }
+        else
+        {
+            item = gtk_menu_item_new_with_label(source.label.c_str());
+        }
         g_object_set_data_full(G_OBJECT(item), "aaf-id", g_strdup(source.id.c_str()), g_free);
         g_signal_connect(item, "activate", G_CALLBACK(activated), nullptr);
         gtk_widget_set_sensitive(item, source.enabled ? TRUE : FALSE);
@@ -152,7 +160,7 @@ auto setMenuBar(void* window, const std::vector<Menu>& menus, const MenuHandler*
         if (source.id == "file")
         {
             append(menu, {});
-            append(menu, { "quit", "Quit", "CmdOrCtrl+Q", true });
+            append(menu, { "quit", "Quit", "CmdOrCtrl+Q", true, std::nullopt });
         }
         GtkWidget* holder = gtk_menu_item_new_with_label(source.label.c_str());
         gtk_menu_item_set_submenu(GTK_MENU_ITEM(holder), menu);

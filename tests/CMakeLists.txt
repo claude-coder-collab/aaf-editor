@@ -22,7 +22,9 @@ add_executable(aaf_tests
     core/test_value.cpp
     core/test_writer.cpp
     editor/test_menu_model.cpp
+    editor/test_settings.cpp
     ${PROJECT_SOURCE_DIR}/apps/editor/menu_model.cpp
+    ${PROJECT_SOURCE_DIR}/apps/editor/settings.cpp
     edit/test_references.cpp
     edit/test_session.cpp
     preview/test_preview.cpp
