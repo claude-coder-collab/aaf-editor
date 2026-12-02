@@ -31,12 +31,13 @@ Builds are not code-signed. The release notes explain how to open them on macOS 
 
 `aafedit [file.aaf]` opens the editor, optionally with a file. You can also drag an AAF file onto the window to open it.
 
-- **Object tree (left):** every object in the file. Large collections load on demand. Search (Ctrl+F) finds objects by name, AUID or MobID.
-- **Properties (right):** a type-aware editor for every property:
+- **Panels:** Objects, Search Results, Properties, Diagnostics and History are tabs in the left and right sidebars and the bottom panel. Drag a tab to move it to another area or position, drag the edges to resize, and use ✕ or the View menu to hide and show panels. ⌘B / Ctrl+B, ⌥⌘B / Ctrl+Alt+B and ⌘J / Ctrl+J toggle the left sidebar, right sidebar and bottom panel. The layout is remembered; View › Reset Layout restores the default.
+- **Objects:** every object in the file. Large collections load on demand. Search (Ctrl+F) finds objects by name, AUID or MobID; matches appear in Search Results.
+- **Properties:** a type-aware editor for every property:
   - numbers with range checks, enumerations, identifiers, records and arrays;
   - references to other objects, and replacing or extracting embedded media;
   - adding and removing optional properties and child objects.
-- **Timeline (top right):** opens for the first top-level composition. Use the Timelines menu or a mob's Timeline button for others.
+- **Timeline (centre):** the main composition is always open. Use a mob's Timeline button for others.
   - Click the ruler to set the playhead.
   - Drag clips to move them, and drag edges to trim (hold Alt to ripple).
   - Keys: S splits, Delete lifts, Shift+Delete ripple-deletes, M adds a marker.
@@ -45,8 +46,8 @@ Builds are not code-signed. The release notes explain how to open them on macOS 
   - **Remove sample-accurate edits** removes every one-frame "Sample accurate edit" clip that Pro Tools writes when exporting for Media Composer. A frame next to a clip becomes a cut, using that clip's media handle. Frames that can't become a cut are replaced with silence. That covers runs of these frames with no clip beside them, which can hide very short clips, and frames beside a clip with too little media or keyframed clip gain. The master clips and media that nothing uses any more are deleted too.
   - **Convert rendered fades to audio dissolves** replaces the fades and crossfades Pro Tools renders when exporting with Media Composer audio dissolves, which Pro Tools imports as real fades, using the clips' media handles. Fades are shortened where handles are too short; a crossfade with no room becomes a cut, and one that can't be covered stays as rendered audio. The summary lists each fade that wasn't fully converted. Fade shapes come in as Pro Tools' default.
   - **Delete rendered fades** removes those rendered fades instead, leaving the unfaded audio from the clips' media handles. What the handles can't cover becomes silence and is listed in the summary. Real crossfades are kept.
-- **Diagnostics and History (bottom):** Validate checks the whole file, and clicking a history entry undoes or redoes to that point.
-- **Menu bar:** File, Edit and Batch menus in the system menu bar (macOS) or the window (Windows, Linux).
+- **Diagnostics and History:** Validate checks the whole file, and clicking a history entry undoes or redoes to that point.
+- **Menu bar:** File, Edit, View and Batch menus in the system menu bar (macOS) or the window (Windows, Linux).
 - **Shortcuts:** Ctrl/⌘ + O open, S save, Shift+S save as, W close, Z undo, Shift+Z redo, F find. Quit with ⌘Q (macOS), Alt+F4 (Windows) or Ctrl+Q (Linux). Closing or quitting asks first if there are unsaved changes.
 
 ## Quick Look on macOS

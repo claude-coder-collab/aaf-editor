@@ -13,5 +13,5 @@ test("relinks media to files of the same name in a chosen folder", async ({ edit
   await page.getByRole("button", { name: "Relink…" }).click();
   await expect(page.locator(".message.info")).toContainText("Relinked 3 of 21 media links to files in Moved Media.");
   await expect(page.locator(".message.info")).toContainText("and 13 more.");
-  await expect(page.getByRole("button", { name: "History (1)" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^History/ })).toHaveText(/^History\s*1$/);
 });

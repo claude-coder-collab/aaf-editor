@@ -69,6 +69,8 @@ export interface Host {
   /// Requests whose text contains `match` are answered `ms` later, to show what the page does while it waits.
   delay?: { match: string; ms: number };
   titles: string[];
+  /// What the page saved with the setSetting host command.
+  settings: Record<string, unknown>;
 }
 
 export interface Editor {
@@ -83,7 +85,7 @@ export interface Editor {
 export const test = base.extend<{ editor: Editor }>({
   editor: async ({ page }, use, testInfo) => {
     const core = new Core();
-    const host: Host = { openPath: null, savePath: null, folderPath: null, titles: [] };
+    const host: Host = { openPath: null, savePath: null, folderPath: null, titles: [], settings: {} };
     await page.addInitScript(() => (window.__aafTest = true));
     await page.exposeFunction("aafRpc", async (request: string) => {
       if (host.delay && request.includes(host.delay.match)) await new Promise((resolve) => setTimeout(resolve, host.delay!.ms));
@@ -95,7 +97,9 @@ export const test = base.extend<{ editor: Editor }>({
       }
       return response;
     });
-    await page.exposeFunction("aafHost", (command: string, args: { title?: string }) => {
+    await page.exposeFunction("aafHost", (command: string, args: { title?: string; key?: string; value?: unknown }) => {
+      if (command === "getSetting") return host.settings[args.key ?? ""] ?? null;
+      if (command === "setSetting") host.settings[args.key ?? ""] = args.value;
       if (command === "openDialog") return host.openPath;
       if (command === "saveDialog") return host.savePath;
       if (command === "chooseFolder") return host.folderPath;

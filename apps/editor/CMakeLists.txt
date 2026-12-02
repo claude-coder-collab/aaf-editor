@@ -70,7 +70,7 @@ FetchContent_MakeAvailable(webview portable_file_dialogs)
 unset(CMAKE_POLICY_VERSION_MINIMUM)
 set_target_properties(webview_core_static PROPERTIES CXX_STANDARD 17)
 
-add_executable(aafedit WIN32 MACOSX_BUNDLE main.cpp menu_model.cpp view.cpp worker.cpp ${ui_cpp})
+add_executable(aafedit WIN32 MACOSX_BUNDLE main.cpp menu_model.cpp settings.cpp view.cpp worker.cpp ${ui_cpp})
 if(APPLE)
     enable_language(OBJCXX)
     set(mac_sources drop_mac.mm dialogs_mac.mm menu_mac.mm)

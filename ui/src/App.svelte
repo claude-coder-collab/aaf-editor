@@ -3,9 +3,13 @@
 
   import { batchProcesses } from "./lib/batch";
   import { ask } from "./lib/dialogs";
-  import { buildMenus } from "./lib/menus";
+  import { areaIds, defaultLayout, panelIds, parseLayout, showPanel, toggleArea, togglePanel, type Layout } from "./lib/layout";
+  import { buildMenus, itemForShortcut } from "./lib/menus";
+  import { loadSetting, saveSetting } from "./lib/settings";
   import { keepTabs, mainComposition } from "./lib/timelineTabs";
-  import BottomPanel from "./lib/components/BottomPanel.svelte";
+  import DiagnosticsPanel from "./lib/components/DiagnosticsPanel.svelte";
+  import Dock from "./lib/components/Dock.svelte";
+  import HistoryPanel from "./lib/components/HistoryPanel.svelte";
   import Menu from "./lib/components/Menu.svelte";
   import PropertyPanel from "./lib/components/PropertyPanel.svelte";
   import TimelineView from "./lib/components/TimelineView.svelte";
@@ -37,9 +41,19 @@
   /// Set once the host shows a native menu bar; then the in-window toolbar buttons are not needed.
   let nativeMenu = $state<{ nativeShortcuts: boolean } | null>(null);
   let editingText = $state(false);
+  let layout = $state<Layout>(defaultLayout());
+  let layoutLoaded = false;
+  let layoutSave: ReturnType<typeof setTimeout> | undefined;
+
+  const menus = $derived(buildMenus({ open: info.open, busy, canUndo: info.canUndo ?? false, canRedo: info.canRedo ?? false, undo: info.undo, redo: info.redo, editingText }, batchProcesses, layout));
+  const badges = $derived({
+    history: String(history.items.length),
+    search: results.length > 0 ? String(results.length) : undefined,
+    diagnostics: diagnostics ? String(diagnostics.filter((d) => d.severity !== "info").length) : undefined,
+  });
+  const viewMenu = $derived(menus.find((m) => m.id === "view")?.items ?? []);
 
   $effect(() => {
-    const menus = buildMenus({ open: info.open, busy, canUndo: info.canUndo ?? false, canRedo: info.canRedo ?? false, undo: info.undo, redo: info.redo, editingText }, batchProcesses);
     void hostCommand<{ nativeShortcuts: boolean }>("setMenu", { menus, guardClose: info.open && (info.dirty ?? false) }).then((result) => (nativeMenu = result));
   });
 
@@ -70,8 +84,21 @@
   const inTextField = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
   const trackFocus = () => queueMicrotask(() => (editingText = inTextField()));
 
+  /// Applies a layout change and saves it shortly after the last of a burst of changes (a splitter drag).
+  function setLayout(next: Layout) {
+    layout = next;
+    if (!layoutLoaded) return;
+    clearTimeout(layoutSave);
+    layoutSave = setTimeout(() => void saveSetting("layout", next), 400);
+  }
+
   function menu(id: string) {
-    if (id.startsWith("batch:")) void runBatch(id.slice("batch:".length));
+    const panel = panelIds.find((p) => id === `panel:${p}`);
+    const area = areaIds.find((a) => id === `area:${a}`);
+    if (panel) setLayout(togglePanel(layout, panel));
+    else if (area) setLayout(toggleArea(layout, area));
+    else if (id === "resetLayout") setLayout(defaultLayout());
+    else if (id.startsWith("batch:")) void runBatch(id.slice("batch:".length));
     else if (id === "open") void open();
     else if (id === "save") void save();
     else if (id === "saveAs") void save(true);
@@ -220,7 +247,13 @@
 
   const undo = () => client && info.canUndo && guard(() => client.undo());
   const redo = () => client && info.canRedo && guard(() => client.redo());
-  const validate = () => client && info.open && guard(async () => (diagnostics = await client.validate()));
+  const validate = () =>
+    client &&
+    info.open &&
+    guard(async () => {
+      diagnostics = await client.validate();
+      setLayout(showPanel(layout, "diagnostics"));
+    });
 
   async function goto(position: number) {
     if (!client) return;
@@ -246,6 +279,7 @@
     if (!client || !info.open) return;
     await guard(async () => {
       results = query.trim() ? await client.search(query.trim(), "", 100) : [];
+      if (query.trim()) setLayout(showPanel(layout, "search"));
     });
   }
 
@@ -264,18 +298,13 @@
 
   /// Shortcuts the page handles itself: all of them in a browser and on Windows, none where the native menus do.
   function keydown(event: KeyboardEvent) {
-    const mod = event.ctrlKey || event.metaKey;
-    if (!mod || nativeMenu?.nativeShortcuts) return;
-    const key = event.key.toLowerCase();
+    if (!(event.ctrlKey || event.metaKey) || nativeMenu?.nativeShortcuts) return;
     const inText = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
-    if (key === "o") void open();
-    else if (key === "s") void save(event.shiftKey);
-    else if (key === "w") void close();
-    else if (key === "z" && !inText) void (event.shiftKey ? redo() : undo());
-    else if (key === "y" && !inText) void redo();
-    else if (key === "f") document.getElementById("search")?.focus();
-    else return;
+    if ((event.key === "z" || event.key === "Z" || event.key === "y") && inText) return;
+    const item = event.key === "y" && !event.shiftKey ? menus.flatMap((m) => m.items).find((i) => i.id === "redo" && i.enabled) : itemForShortcut(menus, event);
+    if (!item) return;
     event.preventDefault();
+    menu(item.id);
   }
 
   onMount(() => {
@@ -293,6 +322,10 @@
     });
     window.__aafEvent = (event) => client.dispatch(event.method, event.params);
     window.__aafMenu = menu;
+    void loadSetting("layout").then((saved) => {
+      if (saved !== null) layout = parseLayout(saved);
+      layoutLoaded = true;
+    });
     window.__aafOpenFile = (path) => {
       dragging = false;
       void open(path);
@@ -325,6 +358,7 @@
       <button onclick={undo} disabled={!info.canUndo} title={info.undo ? `Undo ${info.undo} (Ctrl+Z)` : "Undo"}>Undo</button>
       <button onclick={redo} disabled={!info.canRedo} title={info.redo ? `Redo ${info.redo} (Ctrl+Shift+Z)` : "Redo"}>Redo</button>
       <span class="sep"></span>
+      <Menu label="View" items={viewMenu} onpick={menu} />
       <Menu label="Batch" items={batchProcesses} disabled={!info.open || busy} onpick={runBatch} />
     {/if}
     <form class="search" onsubmit={(e) => (e.preventDefault(), search())}>
@@ -353,49 +387,58 @@
     </main>
   {:else}
     <main class="workspace">
-      <aside class="left">
-        {#if results.length > 0}
-          <div class="results">
-            <div class="results-head">
-              <span>{results.length} matches</span>
-              <button class="icon" onclick={() => (results = [])}>✕</button>
+      <Dock {layout} onchange={setLayout} {badges}>
+        {#snippet panel(id)}
+          {#if id === "objects" && tree}
+            <TreeView bind:this={treeView} {tree} version={treeVersion} {selected} onselect={(id) => select(id)} onchanged={() => treeVersion++} />
+          {:else if id === "search"}
+            <div class="results">
+              {#if results.length > 0}
+                <div class="results-head">
+                  <span>{results.length} matches</span>
+                  <button class="icon" title="Clear" onclick={() => (results = [])}>✕</button>
+                </div>
+                {#each results as hit (hit.id)}
+                  <button class="result" class:selected={hit.id === selected} onclick={() => select(hit.id, true)}>
+                    {hit.label} <span class="muted">{hit.class}</span>
+                  </button>
+                {/each}
+              {:else}
+                <p class="empty-panel">Search names and IDs with the box above.</p>
+              {/if}
             </div>
-            {#each results as hit (hit.id)}
-              <button class="result" class:selected={hit.id === selected} onclick={() => select(hit.id, true)}>
-                {hit.label} <span class="muted">{hit.class}</span>
-              </button>
-            {/each}
-          </div>
-        {/if}
-        <TreeView bind:this={treeView} {tree} version={treeVersion} {selected} onselect={(id) => select(id)} onchanged={() => treeVersion++} />
-      </aside>
-      <section class="right" class:split={activeTimeline !== null}>
-        {#if activeTimeline !== null}
-          <div class="timelines">
-            <nav class="tabs">
-              {#each timelines as t (t)}
-                <span class="tab" class:active={t === activeTimeline}>
-                  <button class="link" onclick={() => (activeTimeline = t)}>{mobName(t)}</button>
-                  {#if t !== mainTimeline}
-                    <button class="icon" title="Close" onclick={() => closeTimeline(t)}>✕</button>
-                  {/if}
-                </span>
-              {/each}
-            </nav>
-            <TimelineView {client} mob={activeTimeline} {selected} {mobs} onselect={(id) => select(id, true)} onerror={(m) => notify(m)} onwarning={(m) => notify(m, "info")} />
-          </div>
-        {/if}
-        <div class="properties">
-          {#if object}
-            <PropertyPanel {client} {object} onselect={(id) => select(id, true)} onerror={(m) => notify(m)} onessence={essence} ontimeline={openTimeline} />
-          {:else}
-            <p class="empty">Select an object.</p>
+          {:else if id === "properties"}
+            {#if object}
+              <PropertyPanel {client} {object} onselect={(id) => select(id, true)} onerror={(m) => notify(m)} onessence={essence} ontimeline={openTimeline} />
+            {:else}
+              <p class="empty-panel">Select an object.</p>
+            {/if}
+          {:else if id === "diagnostics"}
+            <DiagnosticsPanel {diagnostics} onselect={(id) => select(id, true)} onvalidate={validate} />
+          {:else if id === "history"}
+            <HistoryPanel {history} ongoto={goto} />
           {/if}
-        </div>
-      </section>
-      <footer class="bottom">
-        <BottomPanel {diagnostics} {history} onselect={(id) => select(id, true)} onvalidate={validate} ongoto={goto} />
-      </footer>
+        {/snippet}
+        {#snippet centre()}
+          {#if activeTimeline !== null}
+            <div class="timelines">
+              <nav class="tabs">
+                {#each timelines as t (t)}
+                  <span class="tab" class:active={t === activeTimeline}>
+                    <button class="link" onclick={() => (activeTimeline = t)}>{mobName(t)}</button>
+                    {#if t !== mainTimeline}
+                      <button class="icon" title="Close" onclick={() => closeTimeline(t)}>✕</button>
+                    {/if}
+                  </span>
+                {/each}
+              </nav>
+              <TimelineView {client} mob={activeTimeline} {selected} {mobs} onselect={(id) => select(id, true)} onerror={(m) => notify(m)} onwarning={(m) => notify(m, "info")} />
+            </div>
+          {:else}
+            <p class="empty-panel">This file has no composition. Open a mob's timeline from its properties.</p>
+          {/if}
+        {/snippet}
+      </Dock>
     </main>
   {/if}
   {#if message}
@@ -622,23 +665,15 @@
   .workspace {
     flex: 1;
     min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(260px, 34%) 1fr;
-    grid-template-rows: 1fr 190px;
-  }
-  .left {
-    border-right: 1px solid var(--border);
-    min-height: 0;
     display: flex;
-    flex-direction: column;
   }
-  .left :global(.tree) {
-    flex: 1;
+  .empty-panel {
+    padding: 12px;
+    margin: 0;
+    color: var(--muted);
   }
   .results {
-    max-height: 40%;
     overflow: auto;
-    border-bottom: 1px solid var(--border);
     display: flex;
     flex-direction: column;
   }
@@ -659,20 +694,11 @@
   .result.selected {
     background: var(--selection);
   }
-  .right {
-    min-height: 0;
-    min-width: 0;
-    display: grid;
-    grid-template-rows: 1fr;
-  }
-  .right.split {
-    grid-template-rows: minmax(180px, 48%) 1fr;
-  }
   .timelines {
+    flex: 1;
     display: flex;
     flex-direction: column;
     min-height: 0;
-    border-bottom: 1px solid var(--border);
   }
   .tabs {
     display: flex;
@@ -693,27 +719,6 @@
   .tab.active {
     background: var(--panel);
     font-weight: 600;
-  }
-  .properties {
-    min-height: 0;
-    overflow: hidden;
-  }
-  .mobs {
-    max-width: 220px;
-  }
-  .bottom {
-    grid-column: 1 / -1;
-    min-height: 0;
-  }
-  @media (max-width: 700px) {
-    .workspace {
-      grid-template-columns: 1fr;
-      grid-template-rows: 40% 1fr 160px;
-    }
-    .left {
-      border-right: none;
-      border-bottom: 1px solid var(--border);
-    }
   }
   .drop-hint {
     position: fixed;

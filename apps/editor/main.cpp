@@ -1,5 +1,6 @@
 #include "dialogs.hpp"
 #include "menu.hpp"
+#include "settings.hpp"
 #include "view.hpp"
 #include "worker.hpp"
 
@@ -79,7 +80,14 @@ auto parseMenus(const Json& json) -> std::vector<aafedit::Menu>
         aafedit::Menu menu{ m.value("id", std::string{}), m.value("label", std::string{}), {} };
         for (const auto& item : m.value("items", Json::array()))
         {
-            menu.items.push_back({ item.value("id", std::string{}), item.value("label", std::string{}), item.value("shortcut", std::string{}), item.value("enabled", true) });
+            const auto checked = item.find("checked");
+            menu.items.push_back(
+                { item.value("id", std::string{}),
+                    item.value("label", std::string{}),
+                    item.value("shortcut", std::string{}),
+                    item.value("enabled", true),
+                    checked != item.end() && checked->is_boolean() ? std::optional<bool>{ checked->get<bool>() } : std::nullopt }
+            );
         }
         menus.push_back(std::move(menu));
     }
@@ -91,6 +99,7 @@ struct Host
     aafedit::View& view;
     const aafedit::MenuHandler& menuHandler;
     int& exitCode;
+    aafedit::Settings& settings;
     bool smoke = false;
 };
 
@@ -147,6 +156,14 @@ auto hostCommand(Host& host, const std::string& command, const Json& options) ->
         view.drop(std::string(path.begin(), path.end()));
         return nullptr;
     }
+    if (command == "getSetting")
+    {
+        return host.settings.get(options.value("key", std::string{}));
+    }
+    if (command == "setSetting")
+    {
+        return host.settings.set(options.value("key", std::string{}), options.value("value", Json(nullptr)));
+    }
     if (command == "setTitle")
     {
         view.setTitle(options.value("title", std::string("AAF Editor")));
@@ -190,7 +207,10 @@ auto run(std::span<char*> argv) -> int
     const aafedit::MenuHandler menuHandler = [&view](const std::string& id) -> void {
         view.eval("window.__aafMenu && window.__aafMenu(" + Json(id).dump() + ")");
     };
-    Host host{ view, menuHandler, exitCode, !options->smokeFile.empty() };
+    const bool smoke = !options->smokeFile.empty();
+    const auto settingsFolder = smoke ? std::filesystem::path{} : aafedit::settingsDirectory();
+    aafedit::Settings settings(settingsFolder.empty() ? settingsFolder : settingsFolder / "settings.json");
+    Host host{ view, menuHandler, exitCode, settings, smoke };
 
     server.setEventSink([&view, &closing](const std::string& method, const Json& params) -> void {
         const auto js = "window.__aafEvent && window.__aafEvent(" + Json{ { "method", method }, { "params", params } }.dump() + ")";

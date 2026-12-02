@@ -72,7 +72,7 @@ test("trims the tail by dragging the edge", async ({ editor }) => {
   const items = (await tracks(editor))[0]!.items;
   expect(items.map((i) => i.kind)).toEqual(["sourceClip"]);
   expect(Math.abs(items[0]!.length - (clip.length * 3) / 4)).toBeLessThan(clip.length / 20);
-  await expect(page.getByRole("button", { name: /^History/ })).toContainText("(1)");
+  await expect(page.getByRole("tab", { name: /^History/ })).toHaveText(/^History\s*1$/);
 });
 
 test("adds a sound track", async ({ editor }) => {

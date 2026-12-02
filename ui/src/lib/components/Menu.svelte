@@ -3,6 +3,9 @@
     id: string;
     label: string;
     description?: string;
+    /// Shown with a check mark when true.
+    checked?: boolean;
+    enabled?: boolean;
   }
 
   let { label, items, disabled = false, onpick }: { label: string; items: MenuItem[]; disabled?: boolean; onpick: (id: string) => void } = $props();
@@ -33,8 +36,14 @@
   <button aria-haspopup="menu" aria-expanded={open} {disabled} onclick={() => (open = !open)}>{label} ▾</button>
   {#if open && !disabled}
     <div class="popup" role="menu">
-      {#each items as item (item.id)}
-        <button role="menuitem" title={item.description} onclick={() => pick(item.id)}>{item.label}</button>
+      {#each items as item, i (`${i}:${item.id}`)}
+        {#if item.id === ""}
+          <hr />
+        {:else if item.checked !== undefined}
+          <button role="menuitemcheckbox" aria-checked={item.checked} title={item.description} disabled={item.enabled === false} onclick={() => pick(item.id)}><span class="check">{item.checked ? "✓" : ""}</span>{item.label}</button>
+        {:else}
+          <button role="menuitem" title={item.description} disabled={item.enabled === false} onclick={() => pick(item.id)}>{item.label}</button>
+        {/if}
       {/each}
     </div>
   {/if}
@@ -65,6 +74,16 @@
     text-align: left;
     padding: 4px 12px;
     white-space: nowrap;
+  }
+  .check {
+    display: inline-block;
+    width: 1.2em;
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 4px 0;
+    width: 100%;
   }
   .popup button:hover,
   .popup button:focus-visible {

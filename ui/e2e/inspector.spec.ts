@@ -25,7 +25,7 @@ test("edits a mob name, undoes and redoes it", async ({ editor }) => {
 
   await expect(page.locator(".panel h2")).toHaveText("Renamed in e2e");
   await expect(page.locator(".toolbar .dirty")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^History/ })).toContainText("(1)");
+  await expect(page.getByRole("tab", { name: /^History/ })).toHaveText(/^History\s*1$/);
   await expect(page.locator(".timeline .controls strong")).toHaveText("Renamed in e2e");
 
   await page.locator(".panel h2").click();
@@ -43,14 +43,14 @@ test("rejects an invalid integer inline", async ({ editor }) => {
   await version.fill("not a number");
   await version.press("Enter");
   await expect(page.locator(".panel .scalar .error")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^History/ })).toContainText("(0)");
+  await expect(page.getByRole("tab", { name: /^History/ })).toHaveText(/^History\s*0$/);
 });
 
 test("validates the file", async ({ editor }) => {
   const { page } = editor;
   await editor.open(editor.copy(SAMPLE));
   await page.getByRole("button", { name: "Validate" }).click();
-  await expect(page.getByRole("button", { name: /^Diagnostics/ })).toContainText("0 errors");
+  await expect(page.locator(".diagnostics header")).toContainText("0 errors");
 });
 
 test("saves an edited copy that aaftool validates", async ({ editor }, testInfo) => {
